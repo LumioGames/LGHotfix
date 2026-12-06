@@ -133,3 +133,29 @@ export function platformPolicy(target: string): PlatformPolicy
 export function createProgramUpdates(options: ProgramOptions): ProgramUpdates
 /** 构建入口的 HTTP 内容为 {build: string}，reader 返回其中的构建号。 */
 export function createWebBuildReader(url?: string, fetchImpl?: Fetch): () => Promise<string>
+
+/** 随新引擎/宿主一起交付，在游戏的构建配置中安装。 */
+export interface GameUpdateAdapter {
+  readonly assetDelivery: PlatformPolicy['assets']
+  createProgram(): ProgramUpdates
+}
+
+export interface GameUpdateOptions {
+  readonly target: string
+  readonly program?: Omit<ProgramOptions, 'target'>
+  /** 只有当前宿主允许时，入口才会构造资源更新器。 */
+  readonly assets?: () => AssetUpdates
+  readonly approvedAssets?: boolean
+  readonly adapter?: GameUpdateAdapter
+}
+
+export type GameAssetChannel =
+  | { readonly status: 'enabled'; readonly updates: AssetUpdates }
+  | { readonly status: 'managed' | 'approval-required' | 'unconfigured' | 'unsupported'; readonly reason: string }
+
+export interface GameUpdates {
+  readonly program: ProgramUpdates
+  readonly assets: GameAssetChannel
+}
+
+export function createGameUpdates(options: GameUpdateOptions): GameUpdates
