@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { inflateSync } from 'node:zlib'
@@ -189,7 +189,8 @@ export async function verifyUpdateKit(report = () => {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const entryPath = process.argv[1] && await realpath(process.argv[1]).catch(() => null)
+if (entryPath && entryPath === await realpath(fileURLToPath(import.meta.url))) {
   await verifyUpdateKit(line => console.log(line))
   console.log('verify OK')
 }
