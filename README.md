@@ -76,6 +76,8 @@ const updates = createGameUpdates({
 
 Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传入的下载器。Steam 使用 SteamPipe，Roblox 使用体验版本和平台资产。网页门户和小游戏在明确启用资源通道前返回 `approval-required`。没有已知适配的目标返回 `unsupported`。各渠道的发现、应用时机和资料见[平台调研](docs/platforms.md)。
 
+独立上架的 iOS 和 Google Play 客户端分别选 `ios-app-store` 和 `google-play`。两者的程序状态均为 `managed`。在商店允许所交付的数据内容，且游戏已配置持久化与网络适配时，可用 `approvedAssets: true` 启用资源热更。
+
 ## 新游戏或新宿主
 
 以稳定的项目 ID、发行目标、渠道、资源格式版本标识一条发行线。同一平台上不同游戏的清单与缓存彼此隔离。新引擎通常只需实现“从首包按 ID 取字节”和“解析这些字节”。独有的文件系统、传输或验签服务可实现 Store、Transport、Crypto 的公开接口。[类型声明](types.d.ts)

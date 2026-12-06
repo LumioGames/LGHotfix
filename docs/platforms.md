@@ -22,8 +22,10 @@
 | Newgrounds | 项目上传根目录含 index.html 的 HTML5 ZIP，预览后发布，由平台 iframe 打开 | 平台托管包重新加载。现有材料没有证明游戏内有原生版本通知 | 建议随包交付，额外 CDN 需验证外域、缓存和嵌入限制。[项目上传说明](https://www.newgrounds.com/wiki/help-information/content-submission/games-and-movies) |
 | Steam | 发布者用 SteamPipe 上传 depot，先设到测试分支，验收后设为目标分支的生效构建。Steam 客户端调度分块增量下载 | 玩家在 Steam 替换安装文件后启动新程序。Steam 建议由客户端同时管理游戏及后续内容下载 | 程序、图片和声音一起进 depot。Electron 加载安装目录中的文件；无需在运行时给自有 CDN 或第二套桌面更新器开放权限。[更新最佳实践](https://partner.steamgames.com/doc/store/updates) · [SteamPipe 上传与分块](https://partner.steamgames.com/doc/sdk/uploading) |
 | Roblox | 体验发布新的 place 版本；需上传的图片、音频使用 Roblox 资产编号并经过审核。Luau 工程可以消费同一发布流程导出的数据 | 已运行的服务器可能继续旧版，玩家随旧服自然结束或受控重启进入新版服务器 | JS 插件留在制作与构建侧。客户端素材走 Roblox 托管；独立的 Luau 运行时绑定应使用平台能力。[更新体验](https://create.roblox.com/docs/projects/update-experiences) · [资产与审核](https://create.roblox.com/docs/projects/assets) |
+| 独立 iOS App Store 应用（`ios-app-store`） | 在原应用记录下创建更高版本，上传构建并提交 App Review。App Store 向用户提供已发布的更新 | 用户或系统安装后，下一次启动运行已安装的构建 | 插件将程序更新交给商店。图片、音频等内容经发行方确认符合审核条件后可启用资源通道。改变功能的可执行代码受 2.5.2 等条款限制。[App Store Connect 更新版本](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/) · [App Review 2.5.2](https://developer.apple.com/app-store/review/guidelines/#software-requirements) |
+| 独立 Google Play 应用（`google-play`） | Play 向设备分发已发布的构建。原生壳可另接 Play Core 提供的应用内更新 | 由 Play 安装更新。原生壳选择灵活更新时可在游戏运行中下载，立即更新流程则由 Play 引导安装和重启 | 纹理、声音等可随 Play Asset Delivery 安装、稍后或按需下载。独立 CDN 的内容由发行方核准；此插件默认沿用宿主的安装流程。[应用内更新](https://developer.android.com/guide/playcore/in-app-updates) · [Play Asset Delivery](https://developer.android.com/guide/playcore/asset-delivery) · [Play 设备和网络政策](https://support.google.com/googleplay/android-developer/answer/16559646) |
 
-以后若接入独立 App Store 或 Google Play 客户端，应增加单独的发行目标。iOS 审核对下载执行会改变功能的代码有专门规定，Google Play 对应用自我更新及可执行文件下载也有专门规定。立项时需结合发行形态及适用例外重核；小游戏内嵌在某一移动系统上，并不自动等于独立上架了该系统的商店。[Apple 审核指南 2.5.2](https://developer.apple.com/app-store/review/guidelines/#software-requirements) · [Google Play 设备和网络政策](https://support.google.com/googleplay/android-developer/answer/16559646)
+目标按实际发行渠道选择。同一台 iPhone 上的微信小游戏使用 `wechat`，另行上架的独立应用使用 `ios-app-store`。Android 其他应用商店须按对应商店规则添加宿主适配。
 
 ## 有后台或设备时怎样验收
 
@@ -32,6 +34,7 @@
 | 微信、抖音、TapTap 及 B 站小游戏 | 同一个测试账号安装 A，在相应测试通道发布 B。重开应用让宿主检查，看到就绪后才保存并重启。另用弱网让包下载失败。 | 宿主与基础库版本、三种回调实际顺序、重启前后构建号、存档是否可读，已有分包是否和新代码配套。 |
 | 微信小程序的 web-view、网页门户 | 同时记录外壳与 H5 的构建号。替换一套资源，测新开、旧标签、宿主返回前台、第三方存储禁用。 | 域名授权、CORS、缓存头、实际 iframe 的持久化权限，是否支持安全重载。 |
 | Steam、Roblox | Steam 用测试分支安装 A 再发布 B，在客户端确认下载与重启。Roblox 在测试体验同时观察保留的旧服和新加入者。 | Steam 构建号/下载量，或 Roblox place 版本/资产权限/旧服迁移；运行中存档是否完整。 |
+| 独立 iOS、Google Play | 通过 TestFlight 或 Play 内部测试轨道安装前后两版。进入新构建后打开旧存档，并读取一次已缓存的旧资源。 | 程序构建号、安装来源、资源 ABI、存档结果，正式审核和分发另做记录。 |
 | 双地区资源通道 | 在同一个已安装版本上换一张图、一段声音、字幕与字模。分别在两地读到同一签名版本；中途断网，再恢复、改坏文件、回滚。 | 每次实际下载的摘要/字节、旧会话的版本、新会话的版本和错误原因。 |
 
 真机记录采用“渠道、账号权限、日期、设备、基础库、起止版本、资源/程序分别结果”的格式。没有账号、没有文档或接口缺失时，游戏仍可读取安装包中的基础内容，并向集成方返回具体状态。
