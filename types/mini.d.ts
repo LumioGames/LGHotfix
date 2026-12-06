@@ -3,6 +3,8 @@ export type { Store, Transport } from '../types.js'
 export interface MiniNetwork {
   request(options: {
     url: string
+    method?: 'GET'
+    dataType?: 'text'
     responseType?: 'text' | 'arraybuffer'
     success(response: {statusCode: number; data: unknown}): void
     fail(error: unknown): void

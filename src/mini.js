@@ -1,0 +1,142 @@
+import { assetBaseUrl } from './asset-base.js';
+import { currentPath, objectPath, scopePath } from './protocol.js';
+
+let temporaryFile = 0;
+
+function errorText(value) {
+  return value?.errMsg || value?.message || String(value);
+}
+
+function invoke(host, method, options) {
+  return new Promise((resolve, reject) => {
+    host[method]({ ...options, success: resolve, fail: reject });
+  });
+}
+
+function asBytes(value) {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  throw new Error('宿主未返回二进制字节');
+}
+
+export function createMiniTransport(api, baseUrl) {
+  const base = assetBaseUrl(baseUrl);
+  if (typeof api?.request !== 'function') throw new Error('小游戏缺少原生 request 接口');
+  async function get(path, responseType) {
+    let response;
+    try {
+      response = await invoke(api, 'request', { url: base + path, method: 'GET', dataType: 'text', responseType });
+    } catch (error) {
+      throw new Error('小游戏资源请求失败 ' + errorText(error));
+    }
+    if (!Number.isInteger(response?.statusCode) || response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error('小游戏资源请求失败，HTTP ' + String(response?.statusCode));
+    }
+    return response.data;
+  }
+  return {
+    async readCurrent(scope) {
+      const data = await get(currentPath(scope), 'text');
+      if (typeof data === 'string') return data;
+      // 个别宿主强制解析外层 JSON；payload 字符串仍包含发行时签名的原始清单文本。
+      if (data && typeof data.payload === 'string' && typeof data.signature === 'string' && typeof data.keyId === 'string') {
+        return JSON.stringify({ keyId: data.keyId, payload: data.payload, signature: data.signature });
+      }
+      throw new Error('小游戏返回了无法读取的签名信封');
+    },
+    async readObject(_scope, hash) {
+      return asBytes(await get(objectPath(hash), 'arraybuffer'));
+    },
+  };
+}
+
+function checkedScopeKey(key) {
+  if (typeof key !== 'string') throw new TypeError('发行范围必须是字符串');
+  const [app, target, channel, abi] = key.split('/');
+  if (scopePath({ app, target, channel, abi: Number(abi) }) !== key) throw new Error('本地缓存范围不合法');
+  return key;
+}
+
+function isMissing(error) {
+  if (error?.code === 'ENOENT' || error?.errno === 1300002 || error?.errCode === 1300002) return true;
+  const message = errorText(error);
+  return !/permission|denied|quota|授权|权限/i.test(message) &&
+    /\b(?:ENOENT|no such file or directory|file (?:not exist(?:s)?|does not exist|not found))\b|文件不存在/i.test(message);
+}
+
+function exists(error) {
+  return error?.code === 'EEXIST' || /\b(?:EEXIST|file (?:already )?exists)\b/i.test(errorText(error));
+}
+
+function sameBytes(left, right) {
+  return left.length === right.length && left.every((byte, index) => right[index] === byte);
+}
+
+export function createMiniStore(api) {
+  const root = api?.env?.USER_DATA_PATH;
+  const fs = api?.getFileSystemManager?.();
+  const required = ['readFile', 'writeFile', 'mkdir', 'rename', 'unlink'];
+  if (typeof root !== 'string' || !root || !fs || required.some((name) => typeof fs[name] !== 'function') ||
+      typeof api.getStorageSync !== 'function' || typeof api.setStorageSync !== 'function') {
+    throw new Error('小游戏缺少持久化文件系统或同步存储');
+  }
+  const directory = root.replace(/\/+$/, '') + '/update-kit/v1';
+  const headKey = (scope) => 'update-kit/v1/' + checkedScopeKey(scope) + '/head';
+  const blobPath = (scope, hash) => directory + '/' + checkedScopeKey(scope) + '/' + objectPath(hash);
+  function readHead(key) {
+    const value = api.getStorageSync(key);
+    if (value === '' || value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw new Error('小游戏缓存的版本入口已损坏');
+    return value;
+  }
+  async function readBlob(filePath) {
+    try {
+      return asBytes((await invoke(fs, 'readFile', { filePath })).data);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw new Error('读取小游戏缓存失败 ' + errorText(error));
+    }
+  }
+  async function discard(filePath) {
+    try {
+      await invoke(fs, 'unlink', { filePath });
+    } catch (error) {
+      if (!isMissing(error)) throw new Error('清理小游戏临时文件失败 ' + errorText(error));
+    }
+  }
+  return {
+    async readHead(scope) { return readHead(headKey(scope)); },
+    async swapHead(scope, expected, next) {
+      const key = headKey(scope);
+      // 宿主同一个 JS 实例内，同步读写之间没有可交错的 await。
+      if (readHead(key) !== expected) return false;
+      api.setStorageSync(key, next);
+      return true;
+    },
+    async readBlob(scope, hash) { return readBlob(blobPath(scope, hash)); },
+    async writeBlob(scope, hash, bytes) {
+      const filePath = blobPath(scope, hash);
+      const dirPath = filePath.slice(0, filePath.lastIndexOf('/'));
+      try {
+        await invoke(fs, 'mkdir', { dirPath, recursive: true });
+      } catch (error) {
+        if (!exists(error)) throw new Error('创建小游戏缓存目录失败 ' + errorText(error));
+      }
+      const temp = filePath + '.' + Date.now().toString(36) + '-' + (++temporaryFile).toString(36) + '-' + Math.random().toString(36).slice(2) + '.tmp';
+      // 原生 API 接受整个 ArrayBuffer；调用方传入子视图时只落盘其覆盖的区间。
+      const data = Uint8Array.from(bytes).buffer;
+      try {
+        await invoke(fs, 'writeFile', { filePath: temp, data });
+        await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
+      } catch (error) {
+        await discard(temp).catch((cleanup) => { throw new Error(errorText(error) + '；' + errorText(cleanup)); });
+        // 对于禁止覆盖的宿主，同时写同一个对象时可以接受另一实例已经提交的相同字节。
+        if (exists(error)) {
+          const current = await readBlob(filePath);
+          if (current && sameBytes(current, new Uint8Array(data))) return;
+        }
+        throw new Error('写入小游戏缓存失败 ' + errorText(error));
+      }
+    },
+  };
+}
