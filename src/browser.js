@@ -1,3 +1,4 @@
+import { acquireWebLock } from './cache-lifecycle.js';
 import { assetBaseUrl } from './asset-base.js';
 import { currentPath, objectPath } from './protocol.js';
 
@@ -20,6 +21,14 @@ export function createHttpTransport(baseUrl, fetchImpl = globalThis.fetch) {
 }
 
 export function createBrowserStore(databaseName = 'game-update-kit-v1') {
+  databaseName = String(databaseName);
+  let locks;
+  try {
+    if (globalThis.indexedDB && typeof globalThis.IDBKeyRange?.bound === 'function') locks = globalThis.navigator?.locks;
+  } catch { /* 部分沙箱拒绝访问宿主的存储或锁。 */ }
+  const coordinated = typeof locks?.request === 'function';
+  // 无锁的旧客户端和 iframe 可能共用此数据库。独立键空间让它们的读写不会与回收交错。
+  const dataScope = key => coordinated ? '@locked-v1/' + key : key;
   let connection;
   function database() {
     if (!connection) {
@@ -77,24 +86,55 @@ export function createBrowserStore(databaseName = 'game-update-kit-v1') {
     });
   }
 
+  const maintenance = coordinated ? {
+    acquire(scopeKey, mode) {
+      const name = 'game-update-kit/v1/' + JSON.stringify([databaseName, scopeKey]);
+      return acquireWebLock(locks, name, mode);
+    },
+    sweep(scopeKey, retained) {
+      const scope = dataScope(scopeKey);
+      const range = IDBKeyRange.bound([scope, ''], [scope, '\uffff']);
+      return transact('blobs', 'readwrite', store => {
+        const count = { deletedFiles: 0, deletedBytes: 0 };
+        const request = store.openCursor(range);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          const hash = cursor.key[1];
+          if (cursor.key.length === 2 && typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) && !retained.has(hash)) {
+            const size = cursor.value?.byteLength;
+            if (Number.isSafeInteger(size) && size >= 0) {
+              cursor.delete();
+              count.deletedFiles++;
+              count.deletedBytes += size;
+            }
+          }
+          cursor.continue();
+        };
+        return () => count;
+      });
+    },
+  } : undefined;
+
   return {
-    readHead(scopeKey) { return read('heads', scopeKey); },
+    maintenance,
+    readHead(scopeKey) { return read('heads', dataScope(scopeKey)); },
     swapHead(scopeKey, expected, next) {
       return transact('heads', 'readwrite', store => {
-        const request = store.get(scopeKey);
+        const request = store.get(dataScope(scopeKey));
         let exchanged = false;
         request.onsuccess = () => {
           if ((request.result ?? null) === expected) {
-            store.put(next, scopeKey);
+            store.put(next, dataScope(scopeKey));
             exchanged = true;
           }
         };
         return () => exchanged;
       });
     },
-    readBlob(scopeKey, hash) { return read('blobs', [scopeKey, hash]); },
+    readBlob(scopeKey, hash) { return read('blobs', [dataScope(scopeKey), hash]); },
     writeBlob(scopeKey, hash, bytes) {
-      return transact('blobs', 'readwrite', store => { store.put(bytes, [scopeKey, hash]); });
+      return transact('blobs', 'readwrite', store => { store.put(bytes, [dataScope(scopeKey), hash]); });
     },
   };
 }

@@ -1,3 +1,4 @@
+import { resourceSession } from './cache-lifecycle.js';
 import { scopePath, validateManifest, verifyEnvelope } from './protocol.js';
 
 /** 两个可信清单序号相同时比较内容。资源顺序、公钥轮换和 JSON 排版不影响发行身份。 */
@@ -30,7 +31,16 @@ export function createAssets({ scope, bundled, store, transport, crypto, readBun
   const scopeKey = scopePath(scope);
   const base = validateManifest(bundled, scope);
   const baseByHash = new Map(base.assets.map(asset => [asset.sha256, asset]));
+  const maintenance = typeof store.maintenance?.acquire === 'function' && typeof store.maintenance?.sweep === 'function'
+    ? store.maintenance : undefined;
   let pending;
+
+  async function use() {
+    if (!maintenance) return;
+    const release = await maintenance.acquire(scopeKey, 'shared');
+    if (typeof release !== 'function') throw new Error('无法取得缓存使用锁');
+    return release;
+  }
 
   async function checkedBytes(asset, value) {
     if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]' ||
@@ -64,19 +74,17 @@ export function createAssets({ scope, bundled, store, transport, crypto, readBun
     for (const asset of assets) await validateAsset(asset, new Uint8Array(bytes));
   }
 
-  function session(manifest, source, warning) {
+  function session(manifest, source, warning, release, bundleOnly = false) {
     const byId = new Map(manifest.assets.map(asset => [asset.id, asset]));
-    return Object.freeze({
-      manifest, source, ...(warning === undefined ? {} : { warning }),
-      async read(id) {
-        const asset = byId.get(id);
-        if (!asset) throw new Error('本次发行缺少资源 ' + id);
-        const bytes = await localBytes(asset);
-        if (!bytes) throw new Error('本地资源丢失或校验失败 ' + id);
-        await checkContent([asset], bytes);
-        return bytes;
-      },
-    });
+    const snapshot = { manifest, source, ...(warning === undefined ? {} : { warning }) };
+    return resourceSession(snapshot, async id => {
+      const asset = byId.get(id);
+      if (!asset) throw new Error('本次发行缺少资源 ' + id);
+      const bytes = bundleOnly ? await checkedBytes(asset, await readBundled(id)) : await localBytes(asset);
+      if (!bytes) throw new Error('本地资源丢失或校验失败 ' + id);
+      await checkContent([asset], bytes);
+      return bytes;
+    }, release);
   }
 
   function checkSameSequence(candidate, installed) {
@@ -86,24 +94,27 @@ export function createAssets({ scope, bundled, store, transport, crypto, readBun
   }
 
   async function open() {
+    let release;
+    try { release = await use(); }
+    catch (error) { return session(base, 'bundled', '缓存不可用。' + errorText(error), undefined, true); }
     try {
       const raw = await store.readHead(scopeKey);
-      if (raw === null) return session(base, 'bundled');
+      if (raw === null) return session(base, 'bundled', undefined, release);
       const manifest = await verifyEnvelope(raw, scope, crypto);
       checkSameSequence(manifest, base);
       if (manifest.sequence < base.sequence) {
-        return session(base, 'bundled', '安装包已升级，使用较新的基础发行 ' + base.sequence);
+        return session(base, 'bundled', '安装包已升级，使用较新的基础发行 ' + base.sequence, release);
       }
-      if (manifest.sequence === base.sequence) return session(base, 'bundled');
+      if (manifest.sequence === base.sequence) return session(base, 'bundled', undefined, release);
       // 先确认整版均可读，缺图或一份损坏的字模都不会造成新旧资源混用。
       for (const group of groupAssets(manifest.assets)) {
         const bytes = await localBytes(group[0]);
         if (!bytes) throw new Error('缓存资源丢失或校验失败 ' + group[0].id);
         await checkContent(group, bytes);
       }
-      return session(manifest, 'cache');
+      return session(manifest, 'cache', undefined, release);
     } catch (error) {
-      return session(base, 'bundled', '缓存发行无法打开，使用基础发行。' + errorText(error));
+      return session(base, 'bundled', '缓存发行无法打开，使用基础发行。' + errorText(error), release);
     }
   }
 
@@ -166,10 +177,43 @@ export function createAssets({ scope, bundled, store, transport, crypto, readBun
     }
   }
 
+  async function stageWithLease() {
+    const release = await use();
+    try { return await download(); }
+    finally { await release?.(); }
+  }
+
+  async function compact() {
+    if (!maintenance) return { status: 'unsupported', deletedFiles: 0, deletedBytes: 0 };
+    let release;
+    try { release = await maintenance.acquire(scopeKey, 'exclusive'); }
+    catch (error) {
+      if (error?.name === 'SecurityError' || error?.name === 'NotSupportedError') {
+        return { status: 'unsupported', deletedFiles: 0, deletedBytes: 0 };
+      }
+      throw error;
+    }
+    if (release === null) return { status: 'busy', deletedFiles: 0, deletedBytes: 0 };
+    if (typeof release !== 'function') throw new Error('存储返回了无效的缓存维护锁');
+    try {
+      const retained = new Set(baseByHash.keys());
+      const raw = await store.readHead(scopeKey);
+      if (raw !== null) {
+        const manifest = await verifyEnvelope(raw, scope, crypto);
+        checkSameSequence(manifest, base);
+        for (const asset of manifest.assets) retained.add(asset.sha256);
+      }
+      const counts = await maintenance.sweep(scopeKey, retained);
+      return { status: 'compacted', ...counts };
+    } finally {
+      await release();
+    }
+  }
+
   return {
-    open,
+    open, compact,
     stage() {
-      if (!pending) pending = download().finally(() => { pending = undefined; });
+      if (!pending) pending = stageWithLease().finally(() => { pending = undefined; });
       return pending;
     },
   };

@@ -34,7 +34,24 @@ export interface Crypto {
   verify(keyId: string, bytes: Uint8Array, signatureHex: string): Awaitable<boolean>
 }
 
+export interface CacheCounts {
+  readonly deletedFiles: number
+  readonly deletedBytes: number
+}
+
+export interface CacheMaintenance {
+  /** 共享请求等待独占操作完成。独占请求立即返回释放函数或 null（忙）。 */
+  acquire(scopeKey: string, mode: 'shared' | 'exclusive'): Promise<(() => Awaitable<void>) | null>
+  /** 调用方持有该 scope 的独占锁，只能清理本插件的资源对象。 */
+  sweep(scopeKey: string, retainedHashes: ReadonlySet<string>): Promise<CacheCounts>
+}
+
+export interface CompactionResult extends CacheCounts {
+  readonly status: 'compacted' | 'busy' | 'unsupported'
+}
+
 export interface Store {
+  readonly maintenance?: CacheMaintenance
   readHead(scopeKey: string): Promise<string | null>
   swapHead(scopeKey: string, expected: string | null, next: string): Promise<boolean>
   readBlob(scopeKey: string, hash: string): Promise<Uint8Array | null>
@@ -61,6 +78,8 @@ export interface AssetSession {
   readonly source: 'bundled' | 'cache'
   readonly warning?: string
   read(id: string): Promise<Uint8Array>
+  /** 等待已发起的读取完成，释放本局占用的资源版本。重复调用安全。 */
+  close(): Promise<void>
 }
 
 export interface StageResult {
@@ -73,6 +92,8 @@ export interface StageResult {
 export interface AssetUpdates {
   open(): Promise<AssetSession>
   stage(): Promise<StageResult>
+  /** 安全回收本 scope 的旧资源。若有会话或下载正在使用缓存，立即返回 busy。 */
+  compact(): Promise<CompactionResult>
 }
 
 export interface PlatformPolicy {

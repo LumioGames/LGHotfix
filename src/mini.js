@@ -1,4 +1,5 @@
 import { assetBaseUrl } from './asset-base.js';
+import { acquireRuntimeLock } from './cache-lifecycle.js';
 import { currentPath, objectPath, scopePath } from './protocol.js';
 
 let temporaryFile = 0;
@@ -72,7 +73,7 @@ function sameBytes(left, right) {
   return left.length === right.length && left.every((byte, index) => right[index] === byte);
 }
 
-export function createMiniStore(api) {
+export function createMiniStore(api, { singleRuntime = false } = {}) {
   const root = api?.env?.USER_DATA_PATH;
   const fs = api?.getFileSystemManager?.();
   const required = ['readFile', 'writeFile', 'mkdir', 'rename', 'unlink'];
@@ -80,12 +81,16 @@ export function createMiniStore(api) {
       typeof api.getStorageSync !== 'function' || typeof api.setStorageSync !== 'function') {
     throw new Error('小游戏缺少持久化文件系统或同步存储');
   }
-  const directory = root.replace(/\/+$/, '') + '/update-kit/v1';
-  const headKey = (scope) => 'update-kit/v1/' + checkedScopeKey(scope) + '/head';
+  const canMaintain = singleRuntime === true && typeof fs.readdir === 'function' &&
+    typeof fs.stat === 'function' && typeof api.removeStorageSync === 'function';
+  // 独占维护的命名空间不能与旧版插件或没有锁的宿主共享文件。
+  const namespace = canMaintain ? 'update-kit/managed-v1' : 'update-kit/v1';
+  const directory = root.replace(/\/+$/, '') + '/' + namespace;
+  const headKey = (scope) => namespace + '/' + checkedScopeKey(scope) + '/head';
   function blobLocation(scope, hash) {
     const relative = checkedScopeKey(scope) + '/' + objectPath(hash);
     const base = directory + '/' + relative;
-    const key = 'update-kit/v1/' + relative;
+    const key = namespace + '/' + relative;
     const revision = api.getStorageSync(key);
     if (revision === '' || revision === null || revision === undefined) return { base, key, filePath: base };
     if (typeof revision !== 'string' || !/^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.test(revision)) {
@@ -114,7 +119,62 @@ export function createMiniStore(api) {
       if (!isMissing(error)) throw new Error('清理小游戏临时文件失败 ' + errorText(error));
     }
   }
+  async function unlinkObject(filePath) {
+    try {
+      const { stats } = await invoke(fs, 'stat', { path: filePath });
+      if (typeof stats?.isFile === 'function' && !stats.isFile()) return;
+      if (!Number.isSafeInteger(stats?.size) || stats.size < 0) throw new Error('文件大小无效');
+      await invoke(fs, 'unlink', { filePath });
+      return stats.size;
+    } catch (error) {
+      if (!isMissing(error)) throw new Error('清理小游戏缓存失败 ' + errorText(error));
+    }
+  }
+  async function sweep(scope, retained) {
+    const relativeDir = checkedScopeKey(scope) + '/objects';
+    const dirPath = directory + '/' + relativeDir;
+    const counts = { deletedFiles: 0, deletedBytes: 0 };
+    let files;
+    try {
+      ({ files } = await invoke(fs, 'readdir', { dirPath }));
+    } catch (error) {
+      if (isMissing(error)) return counts;
+      throw new Error('列出小游戏缓存失败 ' + errorText(error));
+    }
+    const groups = new Map();
+    for (const name of files) {
+      const match = /^([a-f0-9]{64})(?:\.[a-z0-9]+-[a-z0-9]+-[a-z0-9]+\.(?:tmp|blob))?$/.exec(name);
+      if (!match) continue;
+      const hash = match[1];
+      if (!groups.has(hash)) groups.set(hash, []);
+      groups.get(hash).push(name);
+    }
+    for (const [hash, siblings] of groups) {
+      let kept;
+      if (retained.has(hash)) {
+        kept = blobLocation(scope, hash).filePath.slice(dirPath.length + 1);
+        // 已发布的副本缺失时先保留它的所有残存文件，交给后续修复。
+        if (!siblings.includes(kept)) continue;
+      } else {
+        const key = namespace + '/' + relativeDir + '/' + hash;
+        const revision = api.getStorageSync(key);
+        if (revision !== '' && revision != null) api.removeStorageSync(key);
+      }
+      for (const name of siblings) {
+        if (name === kept) continue;
+        const size = await unlinkObject(dirPath + '/' + name);
+        if (size === undefined) continue;
+        counts.deletedFiles++;
+        counts.deletedBytes += size;
+      }
+    }
+    return counts;
+  }
   return {
+    maintenance: canMaintain ? {
+      acquire: (scope, mode) => acquireRuntimeLock(directory + '/' + checkedScopeKey(scope), mode),
+      sweep,
+    } : undefined,
     async readHead(scope) { return readHead(headKey(scope)); },
     async swapHead(scope, expected, next) {
       const key = headKey(scope);

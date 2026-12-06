@@ -151,3 +151,57 @@ test('禁止覆盖的宿主可修复损坏的哈希缓存，同时保留发布�
   api.setStorageSync = original;
   assert.deepEqual(await createMiniStore(api).readBlob(scopeKey, hash), Uint8Array.of(2));
 });
+
+test('小游戏仅在能够协调唯一写入运行时并提供维护接口时才回收', async t => {
+  const { api, system, storage } = await miniFiles(t);
+  assert.equal(createMiniStore(api, { singleRuntime: true }).maintenance, undefined);
+  system.readdir = o => fs.readdir(o.dirPath).then(files => o.success({ files }), o.fail);
+  system.stat = o => fs.stat(o.path).then(stats => o.success({ stats }), o.fail);
+  api.removeStorageSync = key => { storage.delete(key); };
+  const legacy = createMiniStore(api);
+  assert.equal(legacy.maintenance, undefined);
+  await legacy.writeBlob(scopeKey, hash, Uint8Array.of(7));
+  const first = createMiniStore(api, { singleRuntime: true });
+  const second = createMiniStore(api, { singleRuntime: true });
+  assert.equal(await first.readBlob(scopeKey, hash), null);
+  assert.deepEqual(await first.maintenance.sweep(scopeKey, new Set()), { deletedFiles: 0, deletedBytes: 0 });
+  assert.deepEqual(await legacy.readBlob(scopeKey, hash), Uint8Array.of(7));
+  const using = await first.maintenance.acquire(scopeKey, 'shared');
+  assert.equal(await second.maintenance.acquire(scopeKey, 'exclusive'), null);
+  await using();
+  const locked = await second.maintenance.acquire(scopeKey, 'exclusive');
+  assert.equal(typeof locked, 'function');
+  const waiting = first.maintenance.acquire(scopeKey, 'shared');
+  await locked();
+  await (await waiting)();
+});
+
+test('小游戏保留活动摘要的正确修复副本，清理其他摘要及其指针，忽略用户文件', async t => {
+  const { api, system, storage } = await miniFiles(t);
+  system.readdir = o => fs.readdir(o.dirPath).then(files => o.success({ files }), o.fail);
+  system.stat = o => fs.stat(o.path).then(stats => o.success({ stats }), o.fail);
+  api.removeStorageSync = key => { storage.delete(key); };
+  const original = system.rename;
+  system.rename = o => fs.stat(o.newPath).then(
+    () => o.fail({ errno: 1301005, errMsg: 'rename:fail' }), () => original(o),
+  );
+  const store = createMiniStore(api, { singleRuntime: true });
+  const kept = '1'.repeat(64), dropped = '2'.repeat(64);
+  for (const id of [kept, dropped]) {
+    await store.writeBlob(scopeKey, id, Uint8Array.of(1));
+    await store.writeBlob(scopeKey, id, Uint8Array.of(2, 3));
+  }
+  const dir = path.join(api.env.USER_DATA_PATH, 'update-kit/managed-v1', scopeKey, 'objects');
+  await fs.writeFile(path.join(dir, dropped + '.a-b-c.tmp'), Uint8Array.of(4));
+  await fs.writeFile(path.join(dir, 'save-v1'), 'player');
+  await store.writeBlob('another/wechat/stable/1', dropped, Uint8Array.of(9));
+  const stats = await store.maintenance.sweep(scopeKey, new Set([kept]));
+  assert.deepEqual(stats, { deletedFiles: 4, deletedBytes: 5 });
+  assert.deepEqual(await store.readBlob(scopeKey, kept), Uint8Array.of(2, 3));
+  assert.equal(await store.readBlob(scopeKey, dropped), null);
+  assert.equal(storage.has('update-kit/managed-v1/' + scopeKey + '/objects/' + dropped), false);
+  assert.equal(await fs.readFile(path.join(dir, 'save-v1'), 'utf8'), 'player');
+  assert.deepEqual(await store.readBlob('another/wechat/stable/1', dropped), Uint8Array.of(9));
+  assert.equal(storage.get('game.save'), 'untouched');
+  assert.deepEqual(await store.maintenance.sweep(scopeKey, new Set([kept])), { deletedFiles: 0, deletedBytes: 0 });
+});

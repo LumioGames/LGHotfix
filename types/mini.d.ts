@@ -14,7 +14,11 @@ export interface MiniStorage {
   readonly env: {readonly USER_DATA_PATH: string}
   getStorageSync(key: string): unknown
   setStorageSync(key: string, value: string): void
+  removeStorageSync?(key: string): void
   getFileSystemManager(): object
 }
 export function createMiniTransport(api: MiniNetwork, baseUrl: string): Transport
-export function createMiniStore(api: MiniStorage): Store
+export function createMiniStore(api: MiniStorage, options?: {
+  /** 只在所有读写都发生在同一个主 JS 运行时的宿主上开启维护。 */
+  readonly singleRuntime?: boolean
+}): Store
