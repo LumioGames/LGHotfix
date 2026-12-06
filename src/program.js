@@ -18,7 +18,7 @@ function buildId(value) {
 export function createWebBuildReader(url = './update-build.json', fetchImpl = globalThis.fetch) {
   const page = new URL(globalThis.location?.href);
   const marker = new URL(url, page);
-  if (!['http:', 'https:'].includes(page.protocol) || marker.origin !== page.origin ||
+  if (!['http:', 'https:'].includes(page.protocol) || marker.protocol !== page.protocol || marker.origin !== page.origin ||
       marker.username || marker.password) throw new Error('程序版本入口须与游戏页面同源');
   if (typeof fetchImpl !== 'function') throw new Error('网页宿主缺少 fetch');
   return async () => {

@@ -119,7 +119,7 @@ test('网页版本入口与页面同源，逐次重新验证且不跟随重定�
   assert.equal(calls[0].url, 'https://games.example.test/play/update-build.json');
   assert.equal(calls[0].options.redirect, 'error');
   assert.ok(['no-store', 'no-cache'].includes(calls[0].options.cache));
-  for (const url of ['https://external.test/build.json', 'javascript:alert(1)', 'https://u:p@games.example.test/build']) {
+  for (const url of ['https://external.test/build.json', 'javascript:alert(1)', 'blob:https://games.example.test/generated', 'https://u:p@games.example.test/build']) {
     assert.throws(() => createWebBuildReader(url, async () => assert.fail('已更改目标')));
   }
   for (const response of [{ ok: false, status: 404 }, { ok: true, json: async () => ({ build: '' }) }]) {

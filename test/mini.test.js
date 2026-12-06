@@ -132,3 +132,22 @@ test('替换文件失败时读取旧对象仍然得到同一字节', async (t) =
   await assert.rejects(store.writeBlob(scopeKey, hash, Uint8Array.of(11)), /permission denied/);
   assert.deepEqual(await store.readBlob(scopeKey, hash), Uint8Array.of(10));
 });
+
+test('禁止覆盖的宿主可修复损坏的哈希缓存，同时保留发布中断前可读的对象', async (t) => {
+  const { api, system } = await miniFiles(t);
+  const store = createMiniStore(api);
+  const nativeRename = system.rename;
+  system.rename = (o) => fs.stat(o.newPath).then(
+    () => o.fail({ errno: 1301005, errMsg: 'rename:fail' }),
+    () => nativeRename(o),
+  );
+  await store.writeBlob(scopeKey, hash, Uint8Array.of(1));
+  await store.writeBlob(scopeKey, hash, Uint8Array.of(2));
+  assert.deepEqual(await createMiniStore(api).readBlob(scopeKey, hash), Uint8Array.of(2));
+  await store.writeBlob(scopeKey, hash, Uint8Array.of(2));
+  const original = api.setStorageSync;
+  api.setStorageSync = () => { throw Error('storage quota reached'); };
+  await assert.rejects(store.writeBlob(scopeKey, hash, Uint8Array.of(3)), /quota reached/);
+  api.setStorageSync = original;
+  assert.deepEqual(await createMiniStore(api).readBlob(scopeKey, hash), Uint8Array.of(2));
+});

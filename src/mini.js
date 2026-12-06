@@ -65,7 +65,7 @@ function isMissing(error) {
 }
 
 function exists(error) {
-  return error?.code === 'EEXIST' || /\b(?:EEXIST|file (?:already )?exists)\b/i.test(errorText(error));
+  return error?.code === 'EEXIST' || error?.errno === 1301005 || error?.errCode === 1301005 || /\b(?:EEXIST|file (?:already )?exists)\b/i.test(errorText(error));
 }
 
 function sameBytes(left, right) {
@@ -82,7 +82,17 @@ export function createMiniStore(api) {
   }
   const directory = root.replace(/\/+$/, '') + '/update-kit/v1';
   const headKey = (scope) => 'update-kit/v1/' + checkedScopeKey(scope) + '/head';
-  const blobPath = (scope, hash) => directory + '/' + checkedScopeKey(scope) + '/' + objectPath(hash);
+  function blobLocation(scope, hash) {
+    const relative = checkedScopeKey(scope) + '/' + objectPath(hash);
+    const base = directory + '/' + relative;
+    const key = 'update-kit/v1/' + relative;
+    const revision = api.getStorageSync(key);
+    if (revision === '' || revision === null || revision === undefined) return { base, key, filePath: base };
+    if (typeof revision !== 'string' || !/^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.test(revision)) {
+      throw new Error('小游戏资源缓存指针已损坏');
+    }
+    return { base, key, filePath: base + '.' + revision + '.blob' };
+  }
   function readHead(key) {
     const value = api.getStorageSync(key);
     if (value === '' || value === undefined || value === null) return null;
@@ -113,27 +123,46 @@ export function createMiniStore(api) {
       api.setStorageSync(key, next);
       return true;
     },
-    async readBlob(scope, hash) { return readBlob(blobPath(scope, hash)); },
+    async readBlob(scope, hash) { return readBlob(blobLocation(scope, hash).filePath); },
     async writeBlob(scope, hash, bytes) {
-      const filePath = blobPath(scope, hash);
+      const { base, key, filePath } = blobLocation(scope, hash);
       const dirPath = filePath.slice(0, filePath.lastIndexOf('/'));
       try {
         await invoke(fs, 'mkdir', { dirPath, recursive: true });
       } catch (error) {
         if (!exists(error)) throw new Error('创建小游戏缓存目录失败 ' + errorText(error));
       }
-      const temp = filePath + '.' + Date.now().toString(36) + '-' + (++temporaryFile).toString(36) + '-' + Math.random().toString(36).slice(2) + '.tmp';
+      const revision = [Date.now(), ++temporaryFile, Math.floor(Math.random() * 0x100000000)]
+        .map((part) => part.toString(36)).join('-');
+      const temp = base + '.' + revision + '.tmp';
       // 原生 API 接受整个 ArrayBuffer；调用方传入子视图时只落盘其覆盖的区间。
       const data = Uint8Array.from(bytes).buffer;
       try {
         await invoke(fs, 'writeFile', { filePath: temp, data });
-        await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
-      } catch (error) {
-        await discard(temp).catch((cleanup) => { throw new Error(errorText(error) + '；' + errorText(cleanup)); });
-        // 对于禁止覆盖的宿主，同时写同一个对象时可以接受另一实例已经提交的相同字节。
-        if (exists(error)) {
+        try {
+          await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
+        } catch (conflict) {
+          if (!exists(conflict)) throw conflict;
           const current = await readBlob(filePath);
-          if (current && sameBytes(current, new Uint8Array(data))) return;
+          if (current && sameBytes(current, new Uint8Array(data))) {
+            await discard(temp);
+            return;
+          }
+          // 有些宿主拒绝重命名覆盖文件。损坏时先落完整新副本，再同步切换该哈希的指针。
+          const repaired = base + '.' + revision + '.blob';
+          await invoke(fs, 'rename', { oldPath: temp, newPath: repaired });
+          try {
+            api.setStorageSync(key, revision);
+          } catch (error) {
+            await discard(repaired);
+            throw error;
+          }
+        }
+      } catch (error) {
+        try {
+          await discard(temp);
+        } catch (cleanup) {
+          throw new Error(errorText(error) + '。' + errorText(cleanup));
         }
         throw new Error('写入小游戏缓存失败 ' + errorText(error));
       }
