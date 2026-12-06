@@ -120,7 +120,43 @@ try {
   await assert.rejects(() => page.evaluate(() => window.acceptance.assets.stage()), /503/);
   assert.equal(await page.evaluate(() => window.acceptance.readTitle()), updated);
   assert.equal(objectRequests, 1);
-  console.log('Chromium OK：IndexedDB 跨进程保留新版，多标签页使用期间禁止清理，显式程序换版后存档保留，资源源站离线时仍可读。');
+
+  await page.evaluate(async () => {
+    await window.acceptance.session.close();
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('update-kit-browser-acceptance');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('heads', 'readwrite');
+        const cursor = tx.objectStore('heads').openCursor();
+        cursor.onsuccess = () => {
+          if (!cursor.result) { tx.abort(); return; }
+          cursor.result.update({ damaged: true });
+        };
+        tx.onabort = () => { db.close(); reject(tx.error ?? new Error('没有找到已安装的版本入口')); };
+        tx.oncomplete = () => { db.close(); resolve(); };
+      };
+    });
+  });
+  const damaged = await page.evaluate(async () => {
+    const fallback = await window.acceptance.assets.open();
+    try { return { source: fallback.source, warning: fallback.warning }; }
+    finally { await fallback.close(); }
+  });
+  assert.equal(damaged.source, 'bundled');
+  assert.ok(damaged.warning);
+  await assert.rejects(() => page.evaluate(() => window.acceptance.assets.compact()));
+  online = true;
+  const recovered = await page.evaluate(() => Promise.race([
+    window.acceptance.assets.stage(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('损坏的版本入口未能恢复')), 5000)),
+  ]));
+  assert.equal(recovered.status, 'ready');
+  assert.equal(recovered.downloadedFiles, 0);
+  assert.deepEqual(await attach(page), { source: 'cache', title: updated, build: 'program-b' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('game-save')), 'day-7');
+  console.log('Chromium OK：IndexedDB 跨进程保留新版，多标签页使用期间禁止清理，显式换版后存档保留，源站离线仍可读；写坏版本入口后可从签名清单恢复。');
 } finally {
   try { await context?.close(); }
   finally {
