@@ -1,3 +1,5 @@
+import { safeName } from './format.js';
+
 export function asHex(bytes) {
   let hex = '';
   for (const byte of bytes) hex += byte.toString(16).padStart(2, '0');
@@ -14,11 +16,6 @@ function hexBytes(hex) {
 
 export function isHex(value, chars) {
   return typeof value === 'string' && value.length === chars && !/[^0-9a-f]/.test(value);
-}
-
-export function safeName(value) {
-  return typeof value === 'string' && /^[a-z0-9]/i.test(value) && !/[^a-z0-9._-]/i.test(value) &&
-    !value.endsWith('.') && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value);
 }
 
 /** 每个适配器只绑定首包给出的公钥。信封里的 keyId 只能用来从这份表取值。 */
@@ -38,13 +35,13 @@ export function bindVerifier(keys, verifyBytes) {
   };
 }
 
-/** 部分小游戏宿主只有 Uint8Array。for…of 按 Unicode 码点迭代，与 TextEncoder 的替换行为一致。 */
+/** 部分小游戏宿主只有 Uint8Array。按 Unicode 码点编码，避免两个不同的信封原文编码成相同的签名字节。 */
 export function utf8Bytes(text) {
+  if (/[\ud800-\udfff]/u.test(text)) throw new Error('签名原文包含无法用 UTF-8 表示的孤立代理项');
   if (typeof TextEncoder === 'function') return new TextEncoder().encode(text);
   const bytes = [];
   for (const char of text) {
-    let code = char.codePointAt(0);
-    if (code >= 0xd800 && code <= 0xdfff) code = 0xfffd;
+    const code = char.codePointAt(0);
     if (code <= 0x7f) bytes.push(code);
     else if (code <= 0x7ff) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
     else if (code <= 0xffff) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));

@@ -1,4 +1,5 @@
-import { asHex, bindVerifier, isHex, safeName, utf8Bytes } from './crypto-utils.js';
+import { asHex, bindVerifier, isHex, utf8Bytes } from './crypto-utils.js';
+import { isProgramFile, safeName } from './format.js';
 
 const assetTypes = new Set([
   'application/json', 'application/octet-stream', 'text/plain', 'text/csv', 'text/vtt',
@@ -7,7 +8,6 @@ const assetTypes = new Set([
   'video/mp4', 'video/ogg', 'video/webm', 'font/otf', 'font/ttf', 'font/woff', 'font/woff2',
   'model/gltf+json', 'model/gltf-binary',
 ]);
-const programFile = /\.(?:js|mjs|cjs|jsx|ts|tsx|wasm|lua|luau|html?|xhtml|svgz?|css|swf|apk|ipa|jar|class|dex|so|dll|dylib|exe)$/i;
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -37,7 +37,7 @@ export function objectPath(hash) {
 
 /** 逻辑 ID 永远不拼入下载地址。与路径同形的标识仍采用可移植的段名，便于离线打包。 */
 function checkId(id) {
-  if (typeof id !== 'string' || !id.split('/').every(safeName) || programFile.test(id)) {
+  if (typeof id !== 'string' || !id.split('/').every(safeName) || isProgramFile(id)) {
     throw new Error('不安全的资源 ID 或可执行文件后缀 ' + String(id));
   }
 }

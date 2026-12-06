@@ -1,0 +1,63 @@
+{
+  "name": "@lumiogames/update-kit",
+  "version": "0.1.0",
+  "description": "跨引擎游戏资源与宿主程序更新",
+  "type": "module",
+  "types": "./types.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types.d.ts",
+      "default": "./src/index.js"
+    },
+    "./protocol": {
+      "types": "./types/protocol.d.ts",
+      "default": "./src/protocol.js"
+    },
+    "./assets": {
+      "types": "./types/assets.d.ts",
+      "default": "./src/assets.js"
+    },
+    "./program": {
+      "types": "./types/program.d.ts",
+      "default": "./src/program.js"
+    },
+    "./browser": {
+      "types": "./types/browser.d.ts",
+      "default": "./src/browser.js"
+    },
+    "./mini": {
+      "types": "./types/mini.d.ts",
+      "default": "./src/mini.js"
+    },
+    "./portable-crypto": {
+      "types": "./types/portable-crypto.d.ts",
+      "default": "./src/portable-crypto.js"
+    }
+  },
+  "bin": {
+    "game-update": "./bin/game-update.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "types",
+    "types.d.ts",
+    "examples",
+    "docs",
+    "test",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "@noble/ed25519": "3.2.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
+  }
+}
