@@ -74,6 +74,22 @@ test('平台管理的程序和未知目标不触发 CDN 或下载/重启回调',
   }
 });
 
+test('独立 App Store 和 Google Play 包由商店更新程序，资源按发行许可接入', async () => {
+  for (const target of ['ios-app-store', 'google-play']) {
+    let calls = 0;
+    const unexpected = () => { calls++; throw Error('商店包不调用网页或小游戏更新能力'); };
+    const manager = {
+      onCheckForUpdate: unexpected, onUpdateReady: unexpected, onUpdateFailed: unexpected, applyUpdate: unexpected,
+    };
+    assert.deepEqual(platformPolicy(target), { assets: 'opt-in', program: 'platform' });
+    const program = createProgramUpdates({ target, manager, readWebBuild: unexpected, reload: unexpected });
+    assert.equal(program.state().status, 'managed');
+    assert.equal((await program.check()).status, 'managed');
+    assert.equal((await program.activate()).status, 'managed');
+    assert.equal(calls, 0);
+  }
+});
+
 test('网页比较包内构建号，只在游戏显式确认时刷新当前入口', async () => {
   let build = 'v1';
   let reloads = 0;

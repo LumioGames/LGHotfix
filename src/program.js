@@ -1,11 +1,14 @@
 const managerTargets = new Set(['wechat', 'wechat-miniprogram', 'douyin', 'bili-mini', 'taptap']);
-const portalTargets = new Set(['lumio', 'bili-toy', 'heybox', 'crazygames', 'newgrounds', 'itch', 'itch-io', 'itchio']);
+const managedTargetsWithOptionalAssets = new Set([
+  'lumio', 'bili-toy', 'heybox', 'crazygames', 'newgrounds', 'itch', 'itch-io', 'itchio',
+  'ios-app-store', 'google-play',
+]);
 const nativeControllers = new WeakMap();
 
 export function platformPolicy(target) {
   if (target === 'web') return { assets: 'cdn', program: 'web' };
   if (managerTargets.has(target)) return { assets: 'opt-in', program: 'manager' };
-  if (portalTargets.has(target)) return { assets: 'opt-in', program: 'platform' };
+  if (managedTargetsWithOptionalAssets.has(target)) return { assets: 'opt-in', program: 'platform' };
   if (target === 'steam' || target === 'roblox') return { assets: 'platform', program: 'platform' };
   return { assets: 'platform', program: 'unknown' };
 }
