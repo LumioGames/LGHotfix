@@ -1,0 +1,135 @@
+export type Awaitable<T> = T | Promise<T>
+
+export interface Scope {
+  readonly app: string
+  readonly target: string
+  readonly channel: string
+  readonly abi: number
+}
+
+export interface Asset {
+  readonly id: string
+  readonly type: string
+  readonly size: number
+  readonly sha256: string
+}
+
+export interface Manifest extends Scope {
+  readonly format: 1
+  readonly sequence: number
+  readonly release: string
+  readonly assets: readonly Asset[]
+}
+
+export interface Envelope {
+  readonly keyId: string
+  readonly payload: string
+  readonly signature: string
+}
+
+export type PublicKeys = Readonly<Record<string, string>>
+
+export interface Crypto {
+  digest(bytes: Uint8Array): Awaitable<string>
+  verify(keyId: string, bytes: Uint8Array, signatureHex: string): Awaitable<boolean>
+}
+
+export interface Store {
+  readHead(scopeKey: string): Promise<string | null>
+  swapHead(scopeKey: string, expected: string | null, next: string): Promise<boolean>
+  readBlob(scopeKey: string, hash: string): Promise<Uint8Array | null>
+  writeBlob(scopeKey: string, hash: string, bytes: Uint8Array): Promise<void>
+}
+
+export interface Transport {
+  readCurrent(scope: Scope): Promise<string>
+  readObject(scope: Scope, hash: string): Promise<Uint8Array>
+}
+
+export interface AssetOptions {
+  readonly scope: Scope
+  readonly bundled: Manifest
+  readBundled(id: string): Awaitable<Uint8Array>
+  readonly store: Store
+  readonly transport: Transport
+  readonly crypto: Crypto
+  validateAsset?(entry: Asset, bytes: Uint8Array): Awaitable<void>
+}
+
+export interface AssetSession {
+  readonly manifest: Manifest
+  readonly source: 'bundled' | 'cache'
+  readonly warning?: string
+  read(id: string): Promise<Uint8Array>
+}
+
+export interface StageResult {
+  readonly status: 'ready' | 'current' | 'superseded'
+  readonly sequence: number
+  readonly downloadedBytes: number
+  readonly downloadedFiles: number
+}
+
+export interface AssetUpdates {
+  open(): Promise<AssetSession>
+  stage(): Promise<StageResult>
+}
+
+export interface PlatformPolicy {
+  readonly assets: 'cdn' | 'opt-in' | 'platform'
+  readonly program: 'web' | 'manager' | 'platform' | 'unknown'
+}
+
+export interface PlatformUpdateManager {
+  onCheckForUpdate(callback: (result: {hasUpdate: boolean}) => void): void
+  onUpdateReady(callback: () => void): void
+  onUpdateFailed(callback: () => void): void
+  applyUpdate(): void
+}
+
+export interface ProgramOptions {
+  readonly target: string
+  readonly manager?: PlatformUpdateManager
+  readonly currentBuild?: string
+  readWebBuild?(): Awaitable<string>
+  reload?(): Awaitable<void>
+}
+
+export interface ProgramState {
+  readonly status: 'idle' | 'available' | 'ready' | 'current' | 'managed' | 'unsupported' | 'failed'
+  readonly reason?: string
+}
+
+export interface ProgramUpdates {
+  state(): ProgramState
+  check(): Promise<ProgramState>
+  activate(): Promise<ProgramState>
+}
+
+/** 可注入浏览器的原生 fetch。接口仅用到 HTTP 响应的这部分。 */
+export interface FetchResponse {
+  readonly ok: boolean
+  readonly status: number
+  text(): Promise<string>
+  json(): Promise<unknown>
+  arrayBuffer(): Promise<ArrayBuffer>
+}
+export type Fetch = (url: string, options?: {
+  method?: 'GET'
+  cache?: 'no-cache' | 'no-store' | 'default' | 'force-cache'
+  redirect?: 'error' | 'follow'
+  credentials?: 'omit' | 'same-origin'
+}) => Promise<FetchResponse>
+
+export function scopePath(scope: Scope): string
+export function currentPath(scope: Scope): string
+export function objectPath(hash: string): string
+export function validateManifest(value: unknown, expectedScope?: Scope): Manifest
+export function verifyEnvelope(text: string, scope: Scope, crypto: Crypto): Promise<Manifest>
+/** subtle 可传入宿主原生的 SubtleCrypto 对象。 */
+export function createWebCrypto(keys: PublicKeys, subtle?: object): Crypto
+export function createAssets(options: AssetOptions): AssetUpdates
+export function platformPolicy(target: string): PlatformPolicy
+export function createProgramUpdates(options: ProgramOptions): ProgramUpdates
+/** 构建入口的 HTTP 内容为 {build: string}，reader 返回其中的构建号。 */
+export function createWebBuildReader(url?: string, fetchImpl?: Fetch): () => Promise<string>
