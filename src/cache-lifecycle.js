@@ -1,3 +1,8 @@
+/** 结构化存储每次读取可能克隆对象。坏入口用固定的无效信封表示，供 CAS 识别。 */
+export function storedHead(value) {
+  return typeof value === 'string' ? value : '损坏的缓存版本入口';
+}
+
 // 浏览器把锁交给宿主，小游戏在已声明的单个 JS 主运行时内协调。
 export function acquireWebLock(locks, key, mode) {
   return new Promise((resolve, reject) => {

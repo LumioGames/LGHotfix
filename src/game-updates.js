@@ -18,7 +18,15 @@ function openAssets(delivery, approved, factory) {
     if (typeof updates?.open !== 'function' || typeof updates.stage !== 'function') {
       throw new TypeError('资源工厂需要返回包含 open 和 stage 的对象');
     }
-    return { status: 'enabled', updates };
+    if (typeof updates.compact === 'function') return { status: 'enabled', updates };
+    return {
+      status: 'enabled',
+      updates: {
+        open: () => updates.open(),
+        stage: () => updates.stage(),
+        async compact() { return { status: 'unsupported', deletedFiles: 0, deletedBytes: 0 }; },
+      },
+    };
   } catch (error) {
     return { status: 'unconfigured', reason: '资源通道无法启动。' + message(error) };
   }

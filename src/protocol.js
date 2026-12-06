@@ -16,7 +16,9 @@ function isRecord(value) {
 function checkScope(scope) {
   if (!isRecord(scope)) throw new TypeError('缺少发行范围');
   for (const key of ['app', 'target', 'channel']) {
-    if (!safeName(scope[key])) throw new Error('发行范围包含不安全的路径段 ' + key);
+    if (!safeName(scope[key]) || /[A-Z]/.test(scope[key])) {
+      throw new Error('发行范围必须使用安全的小写 ASCII 路径段 ' + key);
+    }
   }
   if (!Number.isSafeInteger(scope.abi) || scope.abi < 1) throw new Error('abi 必须是正整数');
 }

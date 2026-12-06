@@ -1,5 +1,6 @@
 export type Awaitable<T> = T | Promise<T>
 
+/** app、target 和 channel 使用小写 ASCII 路径标识。 */
 export interface Scope {
   readonly app: string
   readonly target: string
@@ -89,9 +90,13 @@ export interface StageResult {
   readonly downloadedFiles: number
 }
 
-export interface AssetUpdates {
+export interface AssetUpdateSource {
   open(): Promise<AssetSession>
   stage(): Promise<StageResult>
+  compact?(): Promise<CompactionResult>
+}
+
+export interface AssetUpdates extends AssetUpdateSource {
   /** 安全回收本 scope 的旧资源。若有会话或下载正在使用缓存，立即返回 busy。 */
   compact(): Promise<CompactionResult>
 }
@@ -165,7 +170,7 @@ export interface GameUpdateOptions {
   readonly target: string
   readonly program?: Omit<ProgramOptions, 'target'>
   /** 只有当前宿主允许时，入口才会构造资源更新器。 */
-  readonly assets?: () => AssetUpdates
+  readonly assets?: () => AssetUpdateSource
   readonly approvedAssets?: boolean
   readonly adapter?: GameUpdateAdapter
 }

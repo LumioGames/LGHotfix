@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { miniFiles } from './support/mini-files.js';
 import path from 'node:path';
 import { createMiniStore, createMiniTransport } from '@lumiogames/update-kit/mini';
 import assert from 'node:assert/strict';
@@ -63,27 +63,6 @@ test('原生网络失败和错误响应带原因，非法路径在请求前被�
   assert.equal(count, 2);
 });
 
-async function miniFiles(t) {
-  const root = await fs.mkdtemp(path.join(tmpdir(), 'mini-store-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const storage = new Map([['game.save', 'untouched']]);
-  const writes = [];
-  const call = (o, operation) => operation().then((value) => o.success(value ?? {}), (e) => o.fail(e));
-  const system = {
-    mkdir: (o) => call(o, () => fs.mkdir(o.dirPath, { recursive: o.recursive })),
-    readFile: (o) => call(o, async () => ({ data: await fs.readFile(o.filePath) })),
-    writeFile: (o) => call(o, async () => { writes.push(o.filePath); await fs.writeFile(o.filePath, new Uint8Array(o.data)); }),
-    rename: (o) => call(o, () => fs.rename(o.oldPath, o.newPath)),
-    unlink: (o) => call(o, () => fs.unlink(o.filePath)),
-  };
-  const api = {
-    env: { USER_DATA_PATH: root }, getFileSystemManager: () => system,
-    getStorageSync: (key) => storage.get(key) ?? '',
-    setStorageSync: (key, value) => { storage.set(key, value); },
-  };
-  return { system, api, storage, writes };
-}
-
 test('小游戏字节在重新打开后可读，多实例临时文件互不冲突，视图按精确范围持久化', async (t) => {
   const { api, writes } = await miniFiles(t);
   const first = createMiniStore(api);
@@ -134,13 +113,8 @@ test('替换文件失败时读取旧对象仍然得到同一字节', async (t) =
 });
 
 test('禁止覆盖的宿主可修复损坏的哈希缓存，同时保留发布中断前可读的对象', async (t) => {
-  const { api, system } = await miniFiles(t);
+  const { api } = await miniFiles(t, { replace: false });
   const store = createMiniStore(api);
-  const nativeRename = system.rename;
-  system.rename = (o) => fs.stat(o.newPath).then(
-    () => o.fail({ errno: 1301005, errMsg: 'rename:fail' }),
-    () => nativeRename(o),
-  );
   await store.writeBlob(scopeKey, hash, Uint8Array.of(1));
   await store.writeBlob(scopeKey, hash, Uint8Array.of(2));
   assert.deepEqual(await createMiniStore(api).readBlob(scopeKey, hash), Uint8Array.of(2));
@@ -177,14 +151,7 @@ test('小游戏仅在能够协调唯一写入运行时并提供维护接口时�
 });
 
 test('小游戏保留活动摘要的正确修复副本，清理其他摘要及其指针，忽略用户文件', async t => {
-  const { api, system, storage } = await miniFiles(t);
-  system.readdir = o => fs.readdir(o.dirPath).then(files => o.success({ files }), o.fail);
-  system.stat = o => fs.stat(o.path).then(stats => o.success({ stats }), o.fail);
-  api.removeStorageSync = key => { storage.delete(key); };
-  const original = system.rename;
-  system.rename = o => fs.stat(o.newPath).then(
-    () => o.fail({ errno: 1301005, errMsg: 'rename:fail' }), () => original(o),
-  );
+  const { api, storage } = await miniFiles(t, { managed: true, replace: false });
   const store = createMiniStore(api, { singleRuntime: true });
   const kept = '1'.repeat(64), dropped = '2'.repeat(64);
   for (const id of [kept, dropped]) {

@@ -98,6 +98,31 @@ test('自有网页缺少资源工厂时给出明确状态', () => {
   assert.ok(game.assets.reason);
 });
 
+test('第三方工厂可只实现 open 和 stage，回收返回 unsupported 并保留方法的 this', async () => {
+  class Legacy {
+    #calls = [];
+    async open() { this.#calls.push('open'); return 'session'; }
+    async stage() { this.#calls.push('stage'); return 'staged'; }
+    calls() { return this.#calls; }
+  }
+  const source = Object.freeze(new Legacy());
+  const enabled = createGameUpdates({ target: 'web', assets: () => source }).assets;
+  assert.equal(enabled.status, 'enabled');
+  assert.deepEqual(await enabled.updates.compact(), { status: 'unsupported', deletedFiles: 0, deletedBytes: 0 });
+  assert.deepEqual(source.calls(), []);
+  assert.equal(await enabled.updates.open(), 'session');
+  assert.equal(await enabled.updates.stage(), 'staged');
+  assert.deepEqual(source.calls(), ['open', 'stage']);
+  class Native extends Legacy {
+    async compact() { this.calls().push('compact'); return { status: 'compacted', deletedFiles: 4, deletedBytes: 21 }; }
+  }
+  const native = new Native();
+  const complete = createGameUpdates({ target: 'web', assets: () => native }).assets;
+  assert.equal(complete.updates, native);
+  assert.deepEqual(await complete.updates.compact(), { status: 'compacted', deletedFiles: 4, deletedBytes: 21 });
+  assert.deepEqual(native.calls(), ['compact']);
+});
+
 test('新宿主程序接口启动失败会报告原因，已经配置的资源通道可继续用', async () => {
   const game = createGameUpdates({
     target: 'local-player', assets: () => assetUpdates('local'),

@@ -42,6 +42,21 @@ test('清单保留稳定的逻辑 ID，返回独立、不可修改的会话目�
   assert.deepEqual(validateManifest({ ...manifest, sequence: 0, assets: [] }).assets, []);
 });
 
+test('发行范围拒绝大小写别名，标签、资源 ID 和签名 keyId 保留大小写', async () => {
+  for (const key of ['app', 'target', 'channel']) {
+    const other = { ...scope, [key]: scope[key].toUpperCase() };
+    assert.throws(() => scopePath(other), /小写/);
+    assert.throws(() => currentPath(other), /小写/);
+    assert.throws(() => validateManifest({ ...manifest, ...other }), /小写/);
+    assert.throws(() => validateManifest(manifest, other), /小写/);
+  }
+  const mixed = { ...manifest, release: 'Release-A', assets: [{ ...item, id: 'Locales/zh-CN.json', type: 'application/json' }] };
+  const bytes = JSON.stringify(mixed);
+  const keyId = 'ProductionKey';
+  const signed = JSON.stringify({ keyId, payload: bytes, signature: sign(null, Buffer.from(bytes), pair.privateKey).toString('hex') });
+  assert.deepEqual(await verifyEnvelope(signed, scope, createWebCrypto({ [keyId]: rawKey })), mixed);
+});
+
 test('校验资源 ID、类型、长度和重复引用', () => {
   const values = [
     { id: '' }, { id: '/absolute' }, { id: 'a//b' }, { id: 'a/../b' },

@@ -1,4 +1,4 @@
-import { acquireWebLock } from './cache-lifecycle.js';
+import { acquireWebLock, storedHead } from './cache-lifecycle.js';
 import { assetBaseUrl } from './asset-base.js';
 import { currentPath, objectPath } from './protocol.js';
 
@@ -79,11 +79,9 @@ export function createBrowserStore(databaseName = 'game-update-kit-v1') {
     });
   }
 
-  function read(name, key) {
-    return transact(name, 'readonly', store => {
-      const request = store.get(key);
-      return () => request.result ?? null;
-    });
+  function cursorHead(cursor) {
+    // 游标区分缺少这个键与已持久化的 null、undefined 或其他非文本值。
+    return cursor ? storedHead(cursor.value) : null;
   }
 
   const maintenance = coordinated ? {
@@ -118,13 +116,18 @@ export function createBrowserStore(databaseName = 'game-update-kit-v1') {
 
   return {
     maintenance,
-    readHead(scopeKey) { return read('heads', dataScope(scopeKey)); },
+    readHead(scopeKey) {
+      return transact('heads', 'readonly', store => {
+        const request = store.openCursor(dataScope(scopeKey));
+        return () => cursorHead(request.result);
+      });
+    },
     swapHead(scopeKey, expected, next) {
       return transact('heads', 'readwrite', store => {
-        const request = store.get(dataScope(scopeKey));
+        const request = store.openCursor(dataScope(scopeKey));
         let exchanged = false;
         request.onsuccess = () => {
-          if ((request.result ?? null) === expected) {
+          if (cursorHead(request.result) === expected) {
             store.put(next, dataScope(scopeKey));
             exchanged = true;
           }
@@ -132,7 +135,12 @@ export function createBrowserStore(databaseName = 'game-update-kit-v1') {
         return () => exchanged;
       });
     },
-    readBlob(scopeKey, hash) { return read('blobs', [dataScope(scopeKey), hash]); },
+    readBlob(scopeKey, hash) {
+      return transact('blobs', 'readonly', store => {
+        const request = store.get([dataScope(scopeKey), hash]);
+        return () => request.result ?? null;
+      });
+    },
     writeBlob(scopeKey, hash, bytes) {
       return transact('blobs', 'readwrite', store => { store.put(bytes, [dataScope(scopeKey), hash]); });
     },

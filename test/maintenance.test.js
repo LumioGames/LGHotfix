@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { createAssets } from '../src/assets.js';
 import { createBrowserStore } from '../src/browser.js';
+import { createMiniStore } from '../src/mini.js';
+import { miniFiles } from './support/mini-files.js';
 
 const scope = { app: 'game', target: 'web', channel: 'test', abi: 1 };
 const key = 'game/web/test/1';
@@ -49,25 +53,160 @@ function setLocks(t, locks) {
   });
 }
 
-function edition(sequence, n) {
+function edition(sequence, n, releaseScope = scope) {
   const bytes = new Uint8Array([n, n]);
   const item = { id: 'tile', type: 'image/png', size: bytes.length, sha256: digest(bytes) };
-  const manifest = { ...scope, sequence, format: 1, release: 'r' + sequence, assets: [item] };
+  const manifest = { ...releaseScope, sequence, format: 1, release: 'r' + sequence, assets: [item] };
   const payload = JSON.stringify(manifest);
   const signed = JSON.stringify({ keyId: 'k', payload, signature: sign(null, Buffer.from(payload), privateKey).toString('hex') });
   return { manifest, bytes, item, signed };
 }
 
-function fixture(db) {
-  const store = createBrowserStore(db);
-  const base = edition(0, 0);
+function fixture(databaseOrStore, releaseScope = scope) {
+  const store = typeof databaseOrStore === 'string' ? createBrowserStore(databaseOrStore) : databaseOrStore;
+  const base = edition(0, 0, releaseScope);
   const remote = {
-    value: edition(1, 1),
+    value: edition(1, 1, releaseScope),
     async readCurrent() { return remote.value.signed; },
     async readObject() { return remote.value.bytes; },
   };
-  const options = { scope, bundled: base.manifest, readBundled: () => base.bytes, store, transport: remote, crypto };
+  const options = { scope: releaseScope, bundled: base.manifest, readBundled: () => base.bytes, store, transport: remote, crypto };
   return { updates: createAssets(options), options, store, base, remote };
+}
+
+function putRawIdbHead(name, raw) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(name);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('heads', 'readwrite');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+      tx.objectStore('heads').put(raw, '@locked-v1/' + key);
+    };
+  });
+}
+
+for (const host of ['IndexedDB', '小游戏']) {
+  test(host + ' 非文本版本入口回退并停止回收，签名完整才可修复，并发较新版本获胜', async t => {
+    const db = 'compact-non-string-head';
+    const mini = host === '小游戏' ? await miniFiles(t, { managed: true }) : null;
+    const gameScope = mini ? { ...scope, target: 'wechat' } : scope;
+    const cacheKey = [gameScope.app, gameScope.target, gameScope.channel, gameScope.abi].join('/');
+    setLocks(t, webLocks());
+    const instance = () => fixture(mini ? createMiniStore(mini.api, { singleRuntime: true }) : db, gameScope);
+    const first = instance(), second = instance();
+    assert.equal(await first.store.readHead(cacheKey), null);
+    const corrupt = raw => mini
+      ? mini.storage.set('update-kit/managed-v1/' + cacheKey + '/head', raw)
+      : putRawIdbHead(db, raw);
+    for (const raw of [{ bad: 1 }, false, null, undefined]) {
+      await corrupt(raw);
+      const before = await first.store.readHead(cacheKey);
+      assert.equal(typeof before, 'string');
+      assert.equal(await second.store.readHead(cacheKey), before);
+      assert.equal(await first.store.swapHead(cacheKey, null, first.remote.value.signed), false);
+    }
+    const orphan = edition(9, 9, gameScope);
+    await first.store.writeBlob(cacheKey, orphan.item.sha256, orphan.bytes);
+    const fallback = await first.updates.open();
+    assert.equal(fallback.source, 'bundled');
+    assert.ok(fallback.warning);
+    assert.deepEqual(await fallback.read('tile'), first.base.bytes);
+    assert.equal((await second.updates.compact()).status, 'busy');
+    await fallback.close();
+    await assert.rejects(second.updates.compact());
+    assert.deepEqual(await first.store.readBlob(cacheKey, orphan.item.sha256), orphan.bytes);
+
+    const entered = deferred(), resume = deferred();
+    first.remote.readObject = async () => { entered.resolve(); await resume.promise; return first.remote.value.bytes; };
+    const installing = first.updates.stage();
+    await entered.promise;
+    second.remote.value = edition(2, 2, gameScope);
+    assert.equal((await second.updates.stage()).status, 'ready');
+    resume.resolve();
+    assert.equal((await installing).status, 'superseded');
+    assert.equal(await first.store.readHead(cacheKey), second.remote.value.signed);
+
+    await corrupt({ bad: 2 });
+    const previous = await first.store.readHead(cacheKey);
+    first.remote.value = edition(3, 3, gameScope);
+    first.remote.readObject = async () => Uint8Array.of(0);
+    await assert.rejects(first.updates.stage(), /SHA-256/);
+    assert.equal(await first.store.readHead(cacheKey), previous);
+    first.remote.readObject = async () => first.remote.value.bytes;
+    assert.equal((await first.updates.stage()).status, 'ready');
+    const ready = await second.updates.open();
+    assert.equal(ready.source, 'cache');
+    assert.deepEqual(await ready.read('tile'), first.remote.value.bytes);
+    await ready.close();
+    if (mini) {
+      mini.api.getStorageSync = () => { throw Error('storage permission denied'); };
+      await assert.rejects(first.updates.stage(), /permission denied/);
+      await assert.rejects(first.updates.compact(), /permission denied/);
+    }
+  });
+}
+
+for (const [shape, corruptPointer] of [['对象', { bad: true }], ['路径字符串', '../../player-save'], ['已存的 null', null]]) {
+  test('小游戏哈希指针损坏为' + shape + '时保留副本，原子修复后下一局可读', async t => {
+    const mini = await miniFiles(t, { managed: true, replace: false });
+    const gameScope = { ...scope, target: 'wechat' };
+    const cacheKey = 'game/wechat/test/1';
+    const store = createMiniStore(mini.api, { singleRuntime: true });
+    const { base, remote, updates } = fixture(store, gameScope);
+    const release = remote.value;
+    const hash = release.item.sha256;
+    const pointer = 'update-kit/managed-v1/' + cacheKey + '/objects/' + hash;
+    const canonical = path.join(mini.root, pointer);
+    const dir = path.dirname(canonical);
+    await updates.stage();
+    const userFile = path.join(dir, 'player-save');
+    await fs.writeFile(userFile, 'player bytes');
+    await fs.writeFile(canonical + '.a-b-c.blob', Uint8Array.of(8));
+    await fs.writeFile(canonical + '.d-e-f.tmp', Uint8Array.of(9));
+    const before = await fs.readdir(dir);
+    mini.storage.set(pointer, corruptPointer);
+    const readFile = mini.system.readFile;
+    mini.system.readFile = () => assert.fail('损坏的指针不得传给文件系统');
+    assert.equal(await store.readBlob(cacheKey, hash), null);
+    mini.system.readFile = readFile;
+    const fallback = await updates.open();
+    assert.equal(fallback.source, 'bundled');
+    assert.ok(fallback.warning);
+    assert.deepEqual(await fallback.read('tile'), base.bytes);
+    assert.equal((await updates.compact()).status, 'busy');
+    await fallback.close();
+    assert.deepEqual(await updates.compact(), { status: 'compacted', deletedFiles: 0, deletedBytes: 0 });
+    assert.deepEqual(await fs.readdir(dir), before);
+
+    let fetches = 0;
+    const save = mini.api.setStorageSync;
+    remote.readObject = async () => { fetches++; return release.bytes; };
+    mini.api.setStorageSync = (key, value) => {
+      if (key === pointer) throw Error('pointer quota reached');
+      save(key, value);
+    };
+    await assert.rejects(updates.stage(), /pointer quota reached/);
+    assert.deepEqual(await fs.readdir(dir), before);
+    assert.equal(mini.storage.get(pointer), corruptPointer);
+    assert.equal(await store.readHead(cacheKey), release.signed);
+    mini.api.setStorageSync = save;
+    const staged = await updates.stage();
+    assert.equal(staged.status, 'ready');
+    assert.equal(staged.downloadedFiles, 1);
+    assert.equal(fetches, 2);
+    assert.equal(typeof mini.storage.get(pointer), 'string');
+    assert.notEqual(mini.storage.get(pointer), corruptPointer);
+    const ready = await updates.open();
+    assert.equal(ready.source, 'cache');
+    assert.deepEqual(await ready.read('tile'), release.bytes);
+    await ready.close();
+    assert.deepEqual(await updates.compact(), { status: 'compacted', deletedFiles: 3, deletedBytes: 4 });
+    assert.equal(await fs.readFile(userFile, 'utf8'), 'player bytes');
+    assert.equal(mini.storage.get('game.save'), 'untouched');
+  });
 }
 
 test('活动会话锁住旧版；关闭以后按本 scope 回收，保留可玩首包与当前发行', async t => {

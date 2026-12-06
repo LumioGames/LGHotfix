@@ -1,5 +1,5 @@
 import { assetBaseUrl } from './asset-base.js';
-import { acquireRuntimeLock } from './cache-lifecycle.js';
+import { acquireRuntimeLock, storedHead } from './cache-lifecycle.js';
 import { currentPath, objectPath, scopePath } from './protocol.js';
 
 let temporaryFile = 0;
@@ -87,22 +87,29 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
   const namespace = canMaintain ? 'update-kit/managed-v1' : 'update-kit/v1';
   const directory = root.replace(/\/+$/, '') + '/' + namespace;
   const headKey = (scope) => namespace + '/' + checkedScopeKey(scope) + '/head';
+  const absent = Symbol('missing storage key');
+  function storedValue(key) {
+    const value = api.getStorageSync(key);
+    if (value === '') return absent;
+    if (value != null) return value;
+    // 部分宿主以 null 或 undefined 表示缺键；能查询键列表时还可区分已经存入的空值。
+    const present = typeof api.getStorageInfoSync === 'function' && api.getStorageInfoSync().keys.includes(key);
+    return present ? value : absent;
+  }
   function blobLocation(scope, hash) {
     const relative = checkedScopeKey(scope) + '/' + objectPath(hash);
     const base = directory + '/' + relative;
     const key = namespace + '/' + relative;
-    const revision = api.getStorageSync(key);
-    if (revision === '' || revision === null || revision === undefined) return { base, key, filePath: base };
+    const revision = storedValue(key);
+    if (revision === absent) return { base, key, filePath: base };
     if (typeof revision !== 'string' || !/^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.test(revision)) {
-      throw new Error('小游戏资源缓存指针已损坏');
+      return { base, key, filePath: null };
     }
     return { base, key, filePath: base + '.' + revision + '.blob' };
   }
   function readHead(key) {
-    const value = api.getStorageSync(key);
-    if (value === '' || value === undefined || value === null) return null;
-    if (typeof value !== 'string') throw new Error('小游戏缓存的版本入口已损坏');
-    return value;
+    const value = storedValue(key);
+    return value === absent ? null : storedHead(value);
   }
   async function readBlob(filePath) {
     try {
@@ -152,13 +159,14 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
     for (const [hash, siblings] of groups) {
       let kept;
       if (retained.has(hash)) {
-        kept = blobLocation(scope, hash).filePath.slice(dirPath.length + 1);
-        // 已发布的副本缺失时先保留它的所有残存文件，交给后续修复。
+        const { filePath } = blobLocation(scope, hash);
+        // 活动摘要的指针损坏或副本缺失时，保留它的所有残存文件，交给后续修复。
+        if (filePath === null) continue;
+        kept = filePath.slice(dirPath.length + 1);
         if (!siblings.includes(kept)) continue;
       } else {
         const key = namespace + '/' + relativeDir + '/' + hash;
-        const revision = api.getStorageSync(key);
-        if (revision !== '' && revision != null) api.removeStorageSync(key);
+        if (storedValue(key) !== absent) api.removeStorageSync(key);
       }
       for (const name of siblings) {
         if (name === kept) continue;
@@ -183,10 +191,13 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
       api.setStorageSync(key, next);
       return true;
     },
-    async readBlob(scope, hash) { return readBlob(blobLocation(scope, hash).filePath); },
+    async readBlob(scope, hash) {
+      const { filePath } = blobLocation(scope, hash);
+      return filePath === null ? null : readBlob(filePath);
+    },
     async writeBlob(scope, hash, bytes) {
       const { base, key, filePath } = blobLocation(scope, hash);
-      const dirPath = filePath.slice(0, filePath.lastIndexOf('/'));
+      const dirPath = base.slice(0, base.lastIndexOf('/'));
       try {
         await invoke(fs, 'mkdir', { dirPath, recursive: true });
       } catch (error) {
@@ -199,24 +210,27 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
       const data = Uint8Array.from(bytes).buffer;
       try {
         await invoke(fs, 'writeFile', { filePath: temp, data });
-        try {
-          await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
-        } catch (conflict) {
-          if (!exists(conflict)) throw conflict;
+        if (filePath !== null) {
+          try {
+            await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
+            return;
+          } catch (conflict) {
+            if (!exists(conflict)) throw conflict;
+          }
           const current = await readBlob(filePath);
           if (current && sameBytes(current, new Uint8Array(data))) {
             await discard(temp);
             return;
           }
-          // 有些宿主拒绝重命名覆盖文件。损坏时先落完整新副本，再同步切换该哈希的指针。
-          const repaired = base + '.' + revision + '.blob';
-          await invoke(fs, 'rename', { oldPath: temp, newPath: repaired });
-          try {
-            api.setStorageSync(key, revision);
-          } catch (error) {
-            await discard(repaired);
-            throw error;
-          }
+        }
+        // 指针损坏或宿主拒绝覆盖旧对象。落完整副本后再原子发布新指针。
+        const repaired = base + '.' + revision + '.blob';
+        await invoke(fs, 'rename', { oldPath: temp, newPath: repaired });
+        try {
+          api.setStorageSync(key, revision);
+        } catch (error) {
+          await discard(repaired);
+          throw error;
         }
       } catch (error) {
         try {

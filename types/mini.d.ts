@@ -13,6 +13,8 @@ export interface MiniNetwork {
 export interface MiniStorage {
   readonly env: {readonly USER_DATA_PATH: string}
   getStorageSync(key: string): unknown
+  /** 用于区分键缺失与已保存的 null 或 undefined。 */
+  getStorageInfoSync?(): {readonly keys: readonly string[]}
   setStorageSync(key: string, value: string): void
   removeStorageSync?(key: string): void
   getFileSystemManager(): object
