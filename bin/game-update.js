@@ -6,6 +6,7 @@ import { publishRelease } from '../src/publish/mirrors.js'
 const usage = `game-update keygen --private FILE --public FILE --key-id ID
 game-update pack --config FILE --out DIR
 game-update publish --from DIR --keys FILE --mirror DIR [--mirror DIR ...]
+game-update publish --from DIR --keys FILE --origins FILE [--mirror DIR ...]
 game-update rollback --from DIR --sequence N --out DIR
 
 pack 和 rollback 从 UPDATE_KIT_SIGNING_KEY_FILE 读取私钥文件。`
@@ -13,7 +14,7 @@ pack 和 rollback 从 UPDATE_KIT_SIGNING_KEY_FILE 读取私钥文件。`
 const flags = {
   keygen: ['private', 'public', 'key-id'],
   pack: ['config', 'out'],
-  publish: ['from', 'keys', 'mirror'],
+  publish: ['from', 'keys', 'mirror', 'origins'],
   rollback: ['from', 'sequence', 'out'],
 }
 
@@ -24,6 +25,7 @@ async function main(args) {
   const options = Object.fromEntries(flags[command].map(name => [name, { type: 'string', multiple: name === 'mirror' }]))
   const { values } = parseArgs({ args: rest, options })
   for (const name of flags[command]) {
+    if (command === 'publish' && (name === 'origins' || name === 'mirror')) continue
     if (!values[name] || values[name].length === 0) throw new Error('缺少参数 --' + name)
   }
   let manifest
@@ -36,7 +38,7 @@ async function main(args) {
       manifest = await packRelease(values.config, values.out)
       break
     case 'publish':
-      manifest = await publishRelease(values.from, values.keys, values.mirror)
+      manifest = await publishRelease(values.from, values.keys, values.mirror, values.origins)
       break
     case 'rollback':
       if (!/^\d+$/.test(values.sequence)) throw new Error('--sequence 必须是正整数')
