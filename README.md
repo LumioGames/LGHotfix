@@ -1,0 +1,87 @@
+# 游戏更新插件
+
+`@lumiogames/update-kit` 为游戏引擎提供资源读取和程序换版两个接口。资源会话按稳定 ID 读取已校验的字节。程序换版交给浏览器导航、小游戏的 UpdateManager，或 Steam 等发行平台。渲染引擎、平台 SDK、游戏存档和云厂商都可由使用方选择。
+
+## 本地验收
+
+从本目录运行，发布工具使用 Node 22.13 及以上。源码包包含依赖锁。安装包可直接通过 `npm install ./lumiogames-update-kit-0.1.0.tgz` 加入另一项目。
+
+```sh
+npm ci
+npm test
+node examples/verify.mjs
+```
+
+最后一条命令会在临时目录生成密钥、制作两个版本并启动两个回环 HTTP 源。它检查 PNG、WAV、字幕、字模的增量下载，演示断网、损坏文件、恢复和签名回滚，结束时清理示例数据。真实浏览器验收另用 `npm run test:browser`，可将 `UPDATE_KIT_CHROME` 指向已安装的 Chrome 可执行文件，或使用 Playwright 对应的 Chromium。
+
+## 接进一个网页引擎
+
+首发程序附带一份 `catalog.json`、它对应的基础资源、允许的下载地址和可信公钥。以下示例中的 `buildId`、`assetOrigin`、`keys`、`bundled` 以及基础资源读取函数均由所在游戏提供。构建号可以直接用生成该构建时的版本标识。
+
+```js
+import { createGameUpdates, createAssets, createWebCrypto } from '@lumiogames/update-kit';
+import { createBrowserStore, createHttpTransport } from '@lumiogames/update-kit/browser';
+
+const updates = createGameUpdates({
+  target: 'web',
+  program: { currentBuild: buildId },
+  assets: () => createAssets({
+    scope: { app: 'market', target: 'web', channel: 'live', abi: 1 },
+    bundled,
+    readBundled: id => engine.assets.readInstalledBytes(id),
+    crypto: createWebCrypto(keys),
+    store: createBrowserStore('market-updates'),
+    transport: createHttpTransport(assetOrigin),
+    validateAsset: (entry, bytes) => engine.assets.validate(entry, bytes),
+  }),
+});
+
+if (updates.assets.status === 'enabled') {
+  const resources = updates.assets.updates;
+  const session = await resources.open();
+  if (session.warning) engine.report(session.warning);
+  engine.assets.setByteReader(id => session.read(id));
+  void resources.stage().catch(error => engine.report(error.message));
+  // 在游戏结束本局、所有消费者交回读取器时调用 await session.close()。
+}
+```
+
+- `open()` 可以在资源源站不可用时使用。它选择已安装的基础资源或完整的缓存版本。`session.read(id)` 返回 Uint8Array。图像可转成 Blob 并解码，音频可送入宿主解码器，JSON、图集和字模使用游戏自带的解析器。解析器应从同一会话解析资源引用。游戏的素材校验可以同时检查字幕所需字形是否齐全。
+- `stage()` 验签并准备下一会话。返回 `ready`、`current` 或 `superseded`，附带序号和实际下载成功的对象数、字节数。网络错误、未知公钥、空间不足、资源损坏会抛出带原因的错误。本局可继续使用原会话。回到安全点再 `open()`。同一字节内容即使换了资源 ID 也可以复用。
+- 自有网页另提供同源 `./update-build.json`，例如 `{"build":"web-104"}`。安装的网页编译进同一构建号。上传完整新网页及其引用的文件后切换入口和构建号。游戏用 `await updates.program.check()` 发现变化，收到 `ready` 且存档成功后再 `await updates.program.activate()`。页面通过自己的地址重新导航，已运行的 JS 堆与进行中的操作不在原地替换。
+
+## 小游戏和平台代管的程序
+
+在小游戏主入口尽早取得宿主管理器。例如微信传 `manager: wx.getUpdateManager?.()`，抖音、TapTap、B 站小游戏传各自的管理器。程序的检查结果由宿主回调推进，游戏读取 `updates.program.state()` 即可。发现新包时可能是 `available`，只有 `ready` 才可应用。宿主读取失败或缺少接口会给出原因。小游戏中数据 CDN 的授权是独立条件。
+
+```js
+import { createGameUpdates, createAssets } from '@lumiogames/update-kit';
+import { createMiniStore, createMiniTransport } from '@lumiogames/update-kit/mini';
+import { createPortableCrypto } from '@lumiogames/update-kit/portable-crypto';
+
+const updates = createGameUpdates({
+  target: 'wechat',
+  approvedAssets: reviewedBuild.assetDomainApproved,
+  program: { manager: wx.getUpdateManager?.() },
+  assets: () => createAssets({
+    scope: reviewedBuild.scope, bundled, readBundled,
+    crypto: createPortableCrypto(keys),
+    store: createMiniStore(wx, { singleRuntime: true }),
+    transport: createMiniTransport(wx, reviewedBuild.assetOrigin),
+  }),
+});
+```
+
+小游戏适配器通过宿主的 `request` 读取清单和二进制，使用用户文件目录和单独的同步缓存键。需要登记实际调用的 request 域名。示例的 `singleRuntime: true` 表示只有小游戏主 JS 运行时会写这份缓存；存在其他写入者时应使用默认配置或提供具备跨上下文锁的 Store。发行清单须能装入宿主允许的单项存储容量，按生产体积在真机验收。可携带的签名后端使用 BigInt 和固定版本的 noble 库，可由应用的打包器随首包编译；缺少相应能力的宿主可以注入等价的密码服务或使用原生分发。
+
+Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传入的下载器。Steam 使用 SteamPipe，Roblox 使用体验版本和平台资产。网页门户和小游戏在明确启用资源通道前返回 `approval-required`。没有已知适配的目标返回 `unsupported`。各渠道的发现、应用时机和资料见[平台调研](docs/platforms.md)。
+
+## 新游戏或新宿主
+
+以稳定的项目 ID、发行目标、渠道、资源格式版本标识一条发行线。同一平台上不同游戏的清单与缓存彼此隔离。新引擎通常只需实现“从首包按 ID 取字节”和“解析这些字节”。独有的文件系统、传输或验签服务可实现 Store、Transport、Crypto 的公开接口。[类型声明](types.d.ts)
+
+新增宿主时，在安装包内给新目标传入 `adapter: { assetDelivery, createProgram }`。例如一台由设备商更新程序的展台，可让其 `createProgram()` 返回提供 `state/check/activate` 的原生桥接对象，再通过 `assetDelivery: 'cdn'` 使用展台本地缓存。已登记的发行渠道采用内置策略。WebView 是否由自己托管、外部域是否获准等由可信构建配置表达。没有 API 的渠道也应把状态交给上层，供游戏决定如何向玩家呈现。
+
+## 发布与部署
+
+制作发布包、双地区同步、回滚、密钥轮换及 Nginx/S3 放置方式见[发布与部署](docs/deployment.md)。协议、并发和缓存生命周期见[架构说明](docs/architecture.md)。整个目录可迁入引擎仓库，入口不引用任何游戏工程文件。

@@ -45,19 +45,31 @@
     "examples",
     "docs",
     "test",
-    "README.md"
+    "README.md",
+    "test-browser"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:browser": "node test-browser/verify.mjs"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.13.0"
   },
   "dependencies": {
     "@noble/ed25519": "3.2.0",
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
-    "fake-indexeddb": "6.2.9"
+    "@aws-sdk/client-s3": "3.1185.0",
+    "fake-indexeddb": "6.2.9",
+    "playwright-core": "1.57.0"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
   }
 }
