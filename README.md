@@ -74,6 +74,8 @@ const updates = createGameUpdates({
 
 小游戏适配器通过宿主的 `request` 读取清单和二进制，使用用户文件目录和单独的同步缓存键。需要登记实际调用的 request 域名。示例的 `singleRuntime: true` 表示只有小游戏主 JS 运行时会写这份缓存；存在其他写入者时应使用默认配置或提供具备跨上下文锁的 Store。发行清单须能装入宿主允许的单项存储容量，按生产体积在真机验收。可携带的签名后端使用 BigInt 和固定版本的 noble 库，可由应用的打包器随首包编译；缺少相应能力的宿主可以注入等价的密码服务或使用原生分发。
 
+引擎若通过地址播放音频或显示图片，可将 `await session.read(id)` 的已校验字节写入引擎自己的用户文件目录，按内容摘要和格式后缀命名，例如 `<sha256>.mp3`。再将目标宿主支持的本地地址交给播放器或图像对象。这样新旧两局能同时播放各自的配音。播放或绘制完毕再释放文件引用，并在真机上验证实际格式和路径。[微信音频对象](https://developers.weixin.qq.com/minigame/dev/api/media/audio/InnerAudioContext.html) · [微信图像对象](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) · [用户文件目录](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/file-system.html)
+
 Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传入的下载器。Steam 使用 SteamPipe，Roblox 使用体验版本和平台资产。网页门户和小游戏在明确启用资源通道前返回 `approval-required`。没有已知适配的目标返回 `unsupported`。各渠道的发现、应用时机和资料见[平台调研](docs/platforms.md)。
 
 独立上架的 iOS 和 Google Play 客户端分别选 `ios-app-store` 和 `google-play`。两者的程序状态均为 `managed`。在商店允许所交付的数据内容，且游戏已配置持久化与网络适配时，可用 `approvedAssets: true` 启用资源热更。
