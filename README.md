@@ -82,6 +82,8 @@ Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传�
 
 以稳定的项目 ID、发行目标、渠道、资源格式版本标识一条发行线。同一平台上不同游戏的清单与缓存彼此隔离。新引擎通常只需实现“从首包按 ID 取字节”和“解析这些字节”。独有的文件系统、传输或验签服务可实现 Store、Transport、Crypto 的公开接口。[类型声明](types.d.ts)
 
+也可接入引擎自己的资源更新器，向工厂提供 `open` 和 `stage`。若该更新器有自己的安全缓存清理能力，再提供 `compact`。对只提供前两项的更新器，`await updates.compact()` 返回的状态为 `unsupported`。
+
 新增宿主时，在安装包内给新目标传入 `adapter: { assetDelivery, createProgram }`。例如一台由设备商更新程序的展台，可让其 `createProgram()` 返回提供 `state/check/activate` 的原生桥接对象，再通过 `assetDelivery: 'cdn'` 使用展台本地缓存。已登记的发行渠道采用内置策略。WebView 是否由自己托管、外部域是否获准等由可信构建配置表达。没有 API 的渠道也应把状态交给上层，供游戏决定如何向玩家呈现。
 
 ## 发布与部署
