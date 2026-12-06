@@ -1,19 +1,12 @@
+import { assetBaseUrl } from './asset-base.js';
 import { currentPath, objectPath } from './protocol.js';
 
 export function createHttpTransport(baseUrl, fetchImpl = globalThis.fetch) {
-  const base = new URL(baseUrl);
-  const loopback = base.hostname === 'localhost' || base.hostname === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(base.hostname);
-  if (base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) {
-    throw new Error('资源地址需要 HTTPS，HTTP 仅用于本机回环地址');
-  }
-  if (base.username || base.password || base.href.includes('?') || base.href.includes('#')) {
-    throw new Error('资源基址不能含凭据、查询或片段');
-  }
+  const base = assetBaseUrl(baseUrl);
   if (typeof fetchImpl !== 'function') throw new Error('当前宿主缺少 fetch');
-  if (!base.pathname.endsWith('/')) base.pathname += '/';
 
   async function get(path, cache) {
-    const response = await fetchImpl(new URL(path, base).href, { method: 'GET', cache, credentials: 'omit', redirect: 'error' });
+    const response = await fetchImpl(base + path, { method: 'GET', cache, credentials: 'omit', redirect: 'error' });
     if (!response.ok) throw new Error('资源请求失败 HTTP ' + response.status + ' ' + path);
     return response;
   }
