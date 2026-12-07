@@ -1,6 +1,8 @@
-# 游戏更新插件
+# LGHotfix · 跨平台游戏更新插件
 
 `@lumiogames/update-kit` 为游戏引擎提供资源读取和程序换版两个接口。资源会话按稳定 ID 读取已校验的字节。程序换版交给浏览器导航、小游戏的 UpdateManager，或 Steam 等发行平台。渲染引擎、平台 SDK、游戏存档和云厂商都可由使用方选择。
+
+项目资料见[知识导航](.spec/knowledge/README.md)。这里可以找到[架构](.spec/knowledge/features/architecture.md)、[渠道调研](.spec/knowledge/features/platforms.md)、[双区部署](.spec/knowledge/standards/deployment.md)和[完整实施方案](.spec/plans/2026-12-06-update-kit.md)。命令行为 `game-update`。
 
 ## 本地验收
 
@@ -76,7 +78,7 @@ const updates = createGameUpdates({
 
 引擎若通过地址播放音频或显示图片，可将 `await session.read(id)` 的已校验字节写入引擎自己的用户文件目录，按内容摘要和格式后缀命名，例如 `<sha256>.mp3`。再将目标宿主支持的本地地址交给播放器或图像对象。这样新旧两局能同时播放各自的配音。播放或绘制完毕再释放文件引用，并在真机上验证实际格式和路径。[微信音频对象](https://developers.weixin.qq.com/minigame/dev/api/media/audio/InnerAudioContext.html) · [微信图像对象](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) · [用户文件目录](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/file-system.html)
 
-Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传入的下载器。Steam 使用 SteamPipe，Roblox 使用体验版本和平台资产。网页门户和小游戏在明确启用资源通道前返回 `approval-required`。没有已知适配的目标返回 `unsupported`。各渠道的发现、应用时机和资料见[平台调研](docs/platforms.md)。
+Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传入的下载器。Steam 使用 SteamPipe，Roblox 使用体验版本和平台资产。网页门户和小游戏在明确启用资源通道前返回 `approval-required`。没有已知适配的目标返回 `unsupported`。各渠道的发现、应用时机和资料见[平台调研](.spec/knowledge/features/platforms.md)。
 
 独立上架的 iOS 和 Google Play 客户端分别选 `ios-app-store` 和 `google-play`。两者的程序状态均为 `managed`。在商店允许所交付的数据内容，且游戏已配置持久化与网络适配时，可用 `approvedAssets: true` 启用资源热更。
 
@@ -90,4 +92,4 @@ Steam 和 Roblox 的默认资产通道返回 `managed`，因此不会创建传�
 
 ## 发布与部署
 
-制作发布包、双地区同步、回滚、密钥轮换及 Nginx/S3 放置方式见[发布与部署](docs/deployment.md)。协议、并发和缓存生命周期见[架构说明](docs/architecture.md)。整个目录可迁入引擎仓库，入口不引用任何游戏工程文件。
+制作发布包、双地区同步、回滚、密钥轮换及 Nginx/S3 放置方式见[发布与部署](.spec/knowledge/standards/deployment.md)。协议、并发和缓存生命周期见[架构说明](.spec/knowledge/features/architecture.md)。整个目录可迁入引擎仓库，入口不引用任何游戏工程文件。

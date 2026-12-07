@@ -46,7 +46,15 @@
     "docs",
     "test",
     "README.md",
-    "test-browser"
+    "test-browser",
+    ".spec/knowledge",
+    ".spec/decisions",
+    ".spec/plans",
+    ".spec/archive/evidence",
+    ".spec/LICENSE",
+    ".spec/skills/LICENSE-agentspec",
+    ".spec/skills/LICENSE-superpowers",
+    ".spec/skills/LICENSE"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",

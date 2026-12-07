@@ -1,0 +1,11 @@
+node_modules/
+Builds/
+.DS_Store
+/.claude/skills
+/.claude/agents
+/.agents/skills
+/.worktrees/
+/.sdd/
+.env
+.env.local
+*.pem
