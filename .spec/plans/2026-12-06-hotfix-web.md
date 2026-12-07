@@ -1,5 +1,5 @@
 ---
-status: pending
+status: in_progress
 ---
 
 # 首次发行的两段式热更与 Web 首个可运行纵向切片
