@@ -16,4 +16,4 @@ npm run test:browser
 
 真实浏览器所需的可执行文件及正式渠道的验证条件见[测试与验收](knowledge/standards/testing.md)。
 
-原工程的任务卡、执行记录和验收命令汇在[首次实现工作底稿](archive/implementation/2026-12-06/README.md)。
+工程采用的技能见[工程技能索引](skills/guide.md)。原工程的任务卡、执行记录和验收命令汇在[首次实现工作底稿](archive/implementation/2026-12-06/README.md)。
