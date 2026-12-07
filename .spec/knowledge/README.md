@@ -25,4 +25,4 @@ metadata:
 
 架构选择保存在[决策索引](../decisions/README.md)。实测环境、样例数据和原始制品校验值见[首次验收记录](../archive/evidence/2026-12-06-update-kit.md)。
 
-新目录内的安装、打包及浏览器复核见[迁移验收](../archive/evidence/2026-12-06-migration.md)。
+分包热更的制作、安装、双标签换版和重试结果见[首发 Web 验收](../archive/evidence/2026-12-06-hotfix-web.md)。新目录内的原始安装、打包及浏览器复核见[迁移验收](../archive/evidence/2026-12-06-migration.md)。

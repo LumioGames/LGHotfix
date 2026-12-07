@@ -48,6 +48,8 @@ metadata:
 
 一次构建生成 `client-bundle/` 和 `cdn-release/`。前者携带 `version.json`、与签名摘要逐字节匹配的 `bundled-catalog.json` 和首包闭包对象。包内对象采用 `objects/<前两位>/<摘要>.<规范后缀>`。后者携带全量不可变清单、对象及待发布探针。
 
+文本、配表、音视频、纹理、字体和 glTF 使用各自的受支持 MIME 与后缀。Unity Bundle 和引擎自定义包可用 `application/octet-stream` 及 `bundle`、`bin` 或 `bytes` 后缀，由已安装的引擎解码。离线试玩的入口和资源一同计入 L0。普通网站要支持断网重开，游戏需要预先保存该网页构建的入口、程序分块和试玩资源，例如用自己的 Service Worker 预缓存。[被动资源格式表](../../../src/protocol.js)
+
 Vite 保留程序构建的完整模块图、动态入口、CSS、资源 URL 和相应旧分块。资产制作器可按目录规则生成明确条目，或直接导入引擎导出的 ID、文件与依赖。图集、glTF 等含相对引用的格式由引擎解析器映射到同一会话的 ID。Unity 在 Editor 构建前安排公共 Bundle、图集和 Shader 变体，按实际 BuildTarget 导出成品与直接依赖。循环须在导出时作为整体打包或报告具体依赖链。文件大小按目标设备的内存、改动频率和可流式加载能力确定。
 
 ## 一次启动与一次会话
@@ -82,11 +84,13 @@ TS 接口用 `createHotfixClient(...).start(...)` 收拢探针、准备与打开
 | 微信、抖音等小游戏 | 程序由已安装的宿主包提供。获准的数据通道使用同一 TS 调度器。宿主给出更新就绪状态 | 用户目录用规范后缀供原生音视频读取。按基础库能力选择续传或临时整文件校验，测 200 MB 预算下的峰值与空间不足恢复 |
 | Unity 与 PuerTS，后续宿主阶段 | 同一 TS 编译成各宿主支持的 JS。允许脚本热更的自发行目标使用母包授权的脚本加载器，只在启动加载配套版本。商店按实际发行渠道授权 | C# 持有下载、文件及 Bundle 句柄。包内位置用对应宿主 API，真实沙盒文件用 LoadFromFileAsync。按依赖装载与释放 Bundle。以 IL2CPP 真机验证 |
 
+Web 首个阶段已贯通签名制作、发布、正常网页启动及延迟分包读取。公开入口为 `@lumiogames/update-kit/hotfix` 与 `@lumiogames/update-kit/hotfix/browser`。[Web 验收记录](../../archive/evidence/2026-12-06-hotfix-web.md)
+
 VFS 数据句柄交给母包已有的解码器。Web 的 Worker、ESM 入口以及小游戏的程序都由各自程序渠道提供。为允许远程脚本的 Unity 自发行包启用加载器，需要同时满足制作端许可、受信母包许可、固定的发行目标和启动必需组约束。
 
 Web 接入先用 IndexedDB。后续 OPFS 后端分别探测安全上下文中的目录、异步写流和专用 Worker 的同步访问句柄。取得同一文件的排他写权限后才能续写，关闭句柄后才发布对象。iOS Safari 按实际 Worker 写入、页面中断和双标签竞争验收。[WebKit 的 OPFS 说明](https://webkit.org/blog/12257/the-file-system-access-api-with-origin-private-file-system/) · [同步访问句柄](https://developer.mozilla.org/en-US/docs/Web/API/FileSystemFileHandle/createSyncAccessHandle)
 
-Unity 启动壳随母包提供可信的 TS 调度器。它先准备 `boot`，再由宿主从同一会话交给 PuerTS 已校验的业务脚本。C# 以会话为单位登记请求、委托与 Bundle。正常退出时关闭新调用与回调入口，取消并等待在途请求，按引用关系先释放使用方再卸载其依赖，最后释放脚本环境。进程被终止后，下次启动通过磁盘提交记录恢复。Unity 真机验收须覆盖下载中退出和场景仍持有共享 Bundle 两项。[PuerTS 的 C# 委托](https://puerts.github.io/en/docs/puerts/unity/tutorial/cs2js/) · [Unity 请求释放](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Networking.UnityWebRequest.Dispose.html) · [Bundle 卸载语义](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.UnloadAsync.html)
+Unity 启动壳随母包提供可信的 TS 调度器。它先准备 `boot` 和脚本依赖，宿主再从同一会话交给 PuerTS 已校验的业务脚本。模块加载器按锁定的模块 ID 表读取已就绪的内容。C# 以会话为单位登记请求、委托与 Bundle。正常退出时关闭新调用与回调入口，取消并等待在途请求，按引用关系先释放使用方再卸载其依赖，最后释放脚本环境。进程被终止后，下次启动通过磁盘提交记录恢复。Unity 真机验收须覆盖下载中退出和场景仍持有共享 Bundle 两项。[PuerTS 的 C# 委托](https://puerts.github.io/en/docs/puerts/unity/tutorial/cs2js/) · [Unity 请求释放](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Networking.UnityWebRequest.Dispose.html) · [Bundle 卸载语义](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.UnloadAsync.html)
 
 ## 验收
 

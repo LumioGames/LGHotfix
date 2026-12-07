@@ -24,3 +24,5 @@ node examples/verify.mjs
 工程资料可用 `node .spec/tools/spec-lint.mjs` 检查。查看 npm 将交给接入方的文件用 `npm pack --dry-run`，生成安装包可在创建 `Builds/` 后运行 `npm pack --pack-destination Builds`。在独立的空项目安装所得 tgz，可以验证包入口和命令行。
 
 首次验收的测量值来自真实游戏素材、本机双源及桌面 Chrome。商店测试轨道、宿主真机和公网 CDN 需要对应发行环境。[首次验收结果](../../archive/evidence/2026-12-06-update-kit.md) · [各渠道真机步骤](../features/platforms.md)
+
+分包热更的测试环境和用户可见结果见[首发 Web 验收](../../archive/evidence/2026-12-06-hotfix-web.md)。
