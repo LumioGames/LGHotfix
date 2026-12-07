@@ -72,7 +72,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:browser": "node test-browser/verify.mjs",
+    "test:browser": "node test-browser/verify.mjs && node test-browser/hotfix.mjs",
     "build": "tsc -p tsconfig.hotfix.json"
   },
   "engines": {
