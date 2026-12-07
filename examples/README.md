@@ -7,10 +7,12 @@
 游戏启动时加载必需资源并显示进度。进入游戏后可以预取下一章，点击「加载配音」才会读取对应的语音资源。示例从公共 npm 入口导入热更 API。[启动代码](web/bootstrap.ts) · [局内资源读取](web/scene.ts)
 
 ```sh
-npm run test:browser
+npm run example:web
 ```
 
-这个命令运行两组浏览器用例。分包用例生成临时签名资源，把构建号、ABI、程序版本和公钥注入 Vite，构建两版游戏并在本地启动 HTTP 服务。Chrome 会实际点击重试、进入章节，并验证新旧页面分别使用各自的资源版本。可将 `UPDATE_KIT_CHROME` 设为已安装的 Chrome 可执行文件路径，默认使用 Playwright 对应的 Chromium。[分包用例驱动](../tests/browser/hotfix.mjs)
+在浏览器打开终端打印的本地地址。示例携带 A1 首包，启动时读取已签名的 A2 资源。点击「进入下一章」和「加载配音」，页面会分别显示示例资源中的版本标识 `map-A2` 和 `voice-A2`。按 Ctrl+C 关闭服务并清理临时制品。[示例启动脚本](preview-web.mjs)
+
+维护者可运行 `npm run test:browser`，用真实 Chrome 检查点击重试、分包加载和两个页面分别使用各自的资源版本。可将 `UPDATE_KIT_CHROME` 设为已安装的 Chrome 可执行文件路径，默认使用 Playwright 对应的 Chromium。[分包验收](../tests/browser/hotfix.mjs)
 
 ## 整版资源与双源发布
 
