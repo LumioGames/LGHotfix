@@ -1,5 +1,5 @@
 ---
-status: in_progress
+status: completed
 ---
 
 # 独立可安装的游戏插件目录
