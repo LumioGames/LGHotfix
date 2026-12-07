@@ -1,0 +1,212 @@
+import type { CompactionResult, Scope } from '../../types.js';
+import { platformPolicy } from '../../src/program.js';
+import { scopePath } from '../../src/protocol.js';
+import type { AssetV2, DownloadOptions, DownloadProgress, HotfixOptions, ManifestV2, ProbeV2, StartResult } from './contract.js';
+import { assetClosure, bundledAssets, compareProgramVersions, requiredAssets, verifyManifest, verifyProbe } from './protocol.js';
+import { afterDrain, ObjectScheduler, SharedOperation } from './scheduler.js';
+import { createSession } from './session.js';
+
+export type * from './contract.js';
+export type { CompactionResult, Crypto, Scope } from '../../types.js';
+
+interface Release {
+  envelope: string;
+  probe: ProbeV2;
+}
+
+function newer(a: Release, b: Release): Release {
+  const x = a.probe, y = b.probe;
+  if (x.sequence !== y.sequence) return x.sequence > y.sequence ? a : b;
+  if (x.manifestSha256 !== y.manifestSha256 || x.manifestSize !== y.manifestSize ||
+      x.release !== y.release || x.minProgramVersion !== y.minProgramVersion) {
+    throw new Error('Conflicting release for sequence ' + x.sequence);
+  }
+  return a;
+}
+
+function checkChannel(scope: Scope, approved: boolean) {
+  const selfDistributed = scope.target === 'unity-windows' || scope.target === 'unity-android-direct';
+  const delivery = selfDistributed ? 'opt-in' : platformPolicy(scope.target).assets;
+  if (delivery === 'platform' || (delivery === 'opt-in' && !approved)) {
+    throw new Error('Asset delivery is not authorized for ' + scope.target);
+  }
+}
+
+export interface HotfixClient {
+  start(options?: DownloadOptions): Promise<StartResult>;
+  compact(): Promise<CompactionResult>;
+}
+
+export function createHotfixClient(options: HotfixOptions): HotfixClient {
+  const { host, crypto, bundled, programVersion } = options;
+  const scope = Object.freeze({ ...options.scope });
+  const key = scopePath(scope);
+  const allowScripts = options.allowScripts === true;
+  const approved = options.approvedAssets === true;
+  const bundledEnvelope = bundled.envelope;
+  const bundledBytes = new Uint8Array(bundled.manifestBytes);
+  const maintenance = host.maintenance;
+  const parse = async (envelope: string): Promise<Release> =>
+    ({ envelope, probe: await verifyProbe(envelope, scope, crypto) });
+  let bundle: Promise<{ release: Release; manifest: ManifestV2; files: Map<string, AssetV2> }> | undefined;
+  function openBundle() {
+    if (!bundle) bundle = (async () => {
+      const release = await parse(bundledEnvelope);
+      const manifest = await verifyManifest(bundledBytes, release.probe, crypto, allowScripts);
+      const files = new Map(bundledAssets(manifest).map(a => [a.sha256, a]));
+      return { release, manifest, files };
+    })().catch(error => { bundle = undefined; throw error; });
+    return bundle;
+  }
+
+  async function checked(asset: AssetV2, raw: Uint8Array): Promise<Uint8Array> {
+    if (!ArrayBuffer.isView(raw) || Object.prototype.toString.call(raw) !== '[object Uint8Array]' ||
+        raw.byteLength !== asset.size) throw new Error('Object integrity: size mismatch for ' + asset.id);
+    const copy = new Uint8Array(raw);
+    if (await crypto.digest(copy) !== asset.sha256) throw new Error('Object SHA-256 mismatch for ' + asset.id);
+    return copy;
+  }
+
+  function objectAccess(files: Map<string, AssetV2>) {
+    const verified = new Set<string>();
+    const has = async (a: AssetV2) => files.has(a.sha256) || await host.hasObject(key, a);
+    const read = async (a: AssetV2) => {
+      const local = files.get(a.sha256);
+      if (local) return checked(a, await bundled.read(local));
+      try { return await checked(a, await host.readObject(key, a)); }
+      catch (error) {
+        verified.delete(a.sha256);
+        await host.invalidateObject(key, a);
+        throw error;
+      }
+    };
+    const uri = async (a: AssetV2) => {
+      const local = files.get(a.sha256);
+      return local ? bundled.uri?.(local) : host.objectUri?.(key, a);
+    };
+    const scheduler = new ObjectScheduler(async (a, request) => {
+      if (await has(a)) {
+        // Presence metadata alone cannot establish that the cached bytes are readable.
+        if (!verified.has(a.sha256)) await read(a);
+      } else {
+        request.signal?.throwIfAborted();
+        await host.obtainObject(key, a, request);
+      }
+      verified.add(a.sha256);
+    });
+    return { has, read, uri, scheduler };
+  }
+
+  async function cachedManifest(probe: ProbeV2): Promise<ManifestV2 | undefined> {
+    const bytes = await host.readCachedManifest(key, probe.manifestSha256);
+    if (!bytes) return;
+    try { return await verifyManifest(bytes, probe, crypto, allowScripts); }
+    catch { return; } // A corrupt cache entry can be replaced using the signed immutable address.
+  }
+
+  let pinned: StartResult | undefined;
+  let starting: SharedOperation<StartResult, DownloadProgress> | undefined;
+  async function boot(flight: SharedOperation<StartResult, DownloadProgress>): Promise<StartResult> {
+    checkChannel(scope, approved);
+    const signal = flight.controller.signal;
+    const lease = await maintenance?.acquire(key, 'shared');
+    if (maintenance && typeof lease !== 'function') throw new Error('Missing shared cache lease');
+    let handedOff = false;
+    let scheduler: ObjectScheduler | undefined;
+    const release = async () => {
+      try { await scheduler?.drain(); } finally { await lease?.(); }
+    };
+    try {
+      signal.throwIfAborted();
+      const base = await openBundle();
+      const access = objectAccess(base.files);
+      scheduler = access.scheduler;
+      let head = await host.readHead(key);
+      const remote = await parse(await host.readVersion(scope, signal));
+      for (;;) {
+        signal.throwIfAborted();
+        let installed = base.release;
+        if (head !== null) {
+          let local: Release | undefined;
+          try { local = head === remote.envelope ? remote : await parse(head); }
+          catch { /* A torn or unsigned local head cannot establish a release floor. */ }
+          if (local) installed = newer(local, installed);
+        }
+        const selected = newer(installed, remote);
+        const probe = selected.probe;
+        if (compareProgramVersions(programVersion, probe.minProgramVersion) < 0) {
+          return { status: 'force-program-update', minProgramVersion: probe.minProgramVersion };
+        }
+        // newer() already checks every signed field for equal sequences.
+        const fromBundle = probe.sequence === base.release.probe.sequence;
+        let manifest = fromBundle ? base.manifest : await cachedManifest(probe);
+        let toPersist = fromBundle && head !== selected.envelope ? bundledBytes : undefined;
+        if (!manifest) {
+          toPersist = new Uint8Array(await host.readManifest(probe.manifestSha256, probe.manifestSize, signal));
+          manifest = await verifyManifest(toPersist, probe, crypto, allowScripts);
+        }
+        await scheduler.prepare(requiredAssets(manifest), true, { signal, onProgress: flight.report });
+        signal.throwIfAborted();
+        if (toPersist) await host.writeCachedManifest(key, probe.manifestSha256, toPersist);
+        signal.throwIfAborted();
+        const unchanged = head === selected.envelope;
+        if (unchanged ? await host.readHead(key) === head : await host.swapHead(key, head, selected.envelope)) {
+          signal.throwIfAborted();
+          const session = createSession(manifest, scheduler, access, release);
+          const result = Object.freeze({ status: 'ready' as const, session });
+          pinned = result;
+          handedOff = true;
+          return result;
+        }
+        head = await host.readHead(key);
+      }
+    } finally { if (!handedOff) await release(); }
+  }
+
+  async function start(options: DownloadOptions = {}): Promise<StartResult> {
+    options.signal?.throwIfAborted();
+    if (pinned) return pinned;
+    if (starting?.controller.signal.aborted) return afterDrain(starting.done, options.signal, () => start(options));
+    if (starting) return starting.subscribe(options);
+    const flight = new SharedOperation<StartResult, DownloadProgress>();
+    starting = flight;
+    const result = flight.subscribe(options);
+    void flight.run(() => boot(flight), () => { starting = undefined; });
+    return result;
+  }
+
+  async function compact(): Promise<CompactionResult> {
+    const empty = { deletedBytes: 0, deletedFiles: 0 };
+    if (!maintenance) return { status: 'unsupported', ...empty };
+    let lease;
+    try { lease = await maintenance.acquire(key, 'exclusive'); }
+    catch (error) {
+      if (error instanceof Error && ['NotSupportedError', 'SecurityError'].includes(error.name)) {
+        return { status: 'unsupported', ...empty };
+      }
+      throw error;
+    }
+    if (lease === null) return { status: 'busy', ...empty };
+    try {
+      const base = await openBundle();
+      let manifest = base.manifest;
+      const head = await host.readHead(key);
+      if (head !== null) {
+        const selected = newer(await parse(head), base.release);
+        if (selected.probe.sequence !== base.release.probe.sequence) {
+          const catalog = await cachedManifest(selected.probe);
+          if (!catalog) throw new Error('Missing or invalid current manifest during compaction');
+          manifest = catalog;
+        }
+      }
+      const roots = manifest.assets.filter(a => {
+        const group = manifest.groups[a.group];
+        return group.policy === 'required' || !group.evictable;
+      });
+      const keep = new Set(assetClosure(manifest, roots.map(a => a.id)).map(a => a.sha256));
+      return { status: 'compacted', ...await maintenance.sweep(key, keep) };
+    } finally { await lease(); }
+  }
+
+  return Object.freeze({ start, compact });
+}
