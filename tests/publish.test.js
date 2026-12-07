@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
-const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.url))
+const cli = fileURLToPath(new URL('../packaging/bin/game-update.js', import.meta.url))
 const scope = { app: 'kitchen', target: 'web', channel: 'stable', abi: 1 }
 const head = 'channels/kitchen/web/stable/1/current.json'
 const hash = data => createHash('sha256').update(data).digest('hex')

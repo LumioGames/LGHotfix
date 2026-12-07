@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { createWebCrypto } from '../src/protocol.js';
-import { acquireRuntimeLock } from '../src/cache-lifecycle.js';
+import { createWebCrypto } from '@lumiogames/update-kit/protocol';
+import { acquireRuntimeLock } from '../packaging/src/cache-lifecycle.js';
 import { validateManifestV2 } from '@lumiogames/update-kit/hotfix/protocol';
 
 import { createHotfixClient } from '@lumiogames/update-kit/hotfix';

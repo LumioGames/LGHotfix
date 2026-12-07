@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
-const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.url))
+const cli = fileURLToPath(new URL('../packaging/bin/game-update.js', import.meta.url))
 const scope = { app: 'game', target: 'web', channel: 'stable', abi: 1 }
 const current = 'channels/game/web/stable/1/current.json'
 const key = path => '/test-bucket/play/' + path

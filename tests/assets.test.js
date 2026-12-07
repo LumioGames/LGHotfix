@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { createAssets } from '../src/assets.js'
+import { createAssets } from '@lumiogames/update-kit/assets'
 
 const scope = { app: 'demo', target: 'web', channel: 'stable', abi: 1 }
 const text = new TextEncoder()

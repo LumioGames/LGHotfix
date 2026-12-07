@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { createWebCrypto } from '../src/protocol.js';
+import { createWebCrypto } from '@lumiogames/update-kit/protocol';
 
-import * as api from '../src/hotfix/protocol.js';
+import * as api from '@lumiogames/update-kit/hotfix/protocol';
 const scope = { app: 'demo', channel: 'stable', abi: 1, target: 'web' };
 const identity = { format: 2, ...scope, sequence: 2, release: '第二版' };
 const groups = { boot: { policy: 'required' }, tables: { policy: 'required' },

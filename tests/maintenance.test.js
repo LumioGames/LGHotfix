@@ -4,9 +4,9 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
-import { createAssets } from '../src/assets.js';
-import { createBrowserStore } from '../src/browser.js';
-import { createMiniStore } from '../src/mini.js';
+import { createAssets } from '@lumiogames/update-kit/assets';
+import { createBrowserStore } from '@lumiogames/update-kit/browser';
+import { createMiniStore } from '@lumiogames/update-kit/mini';
 import { miniFiles } from './support/mini-files.js';
 
 const scope = { app: 'game', target: 'web', channel: 'test', abi: 1 };

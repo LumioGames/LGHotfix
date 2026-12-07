@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import 'fake-indexeddb/auto'
-import { createWebHotfixHost } from '../src/hotfix/browser.js'
+import { createWebHotfixHost } from '@lumiogames/update-kit/hotfix/browser'
 
 const scope = { app: 'demo', target: 'web', channel: 'stable', abi: 1 }
 const key = 'demo/web/stable/1'

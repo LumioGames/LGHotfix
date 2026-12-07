@@ -13,7 +13,7 @@ import { fixtureRelease } from './fixtures.mjs'
 import { deviceStore, localOrigin } from './local-host.mjs'
 
 const execute = promisify(execFile)
-const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.url))
+const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.resolve('@lumiogames/update-kit')))
 const scope = { app: 'example', target: 'web', channel: 'stable', abi: 1 }
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'))
 

@@ -13,8 +13,9 @@ import { chromium } from 'playwright-core';
 import { build } from 'vite';
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.url));
-const fixture = fileURLToPath(new URL('./fixtures/hotfix/', import.meta.url));
+const plugin = fileURLToPath(new URL('../../packaging/', import.meta.url));
+const cli = join(plugin, 'bin', 'game-update.js');
+const example = fileURLToPath(new URL('../../examples/web/', import.meta.url));
 const scratch = await mkdtemp(join(await realpath(tmpdir()), 'lghotfix-v2-web-'));
 const cdn = join(scratch, 'origin');
 const game = join(scratch, 'game');
@@ -133,10 +134,10 @@ async function waitText(page, selector, value) {
 }
 
 try {
-  await cp(fixture, game, { recursive: true });
+  await cp(example, game, { recursive: true });
   const packages = join(game, 'node_modules', '@lumiogames');
   await mkdir(packages, { recursive: true });
-  await symlink(fileURLToPath(new URL('../', import.meta.url)), join(packages, 'update-kit'),
+  await symlink(plugin, join(packages, 'update-kit'),
     process.platform === 'win32' ? 'junction' : 'dir');
   await command('keygen', '--private', privateKey, '--public', publicKey, '--key-id', 'browser-test');
   const keys = JSON.parse(await readFile(publicKey, 'utf8'));

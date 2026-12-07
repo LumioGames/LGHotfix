@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { createWebCrypto } from '../src/protocol.js'
-import { bundledObjectPath, manifestPath, verifyManifest, verifyProbe, versionPath } from '../src/hotfix/protocol.js'
+import { createWebCrypto } from '@lumiogames/update-kit/protocol'
+import { bundledObjectPath, manifestPath, verifyManifest, verifyProbe, versionPath } from '@lumiogames/update-kit/hotfix/protocol'
 
 const exec = promisify(execFile)
-const cli = fileURLToPath(new URL('../bin/game-update.js', import.meta.url))
+const cli = fileURLToPath(new URL('../packaging/bin/game-update.js', import.meta.url))
 const scope = { app: 'demo', target: 'web', abi: 1, channel: 'live' }
 const keyId = 'test-key'
 const head = versionPath(scope)

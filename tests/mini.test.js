@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createMiniStore, createMiniTransport } from '@lumiogames/update-kit/mini';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assetBaseUrl } from '../src/asset-base.js';
+import { assetBaseUrl } from '../packaging/src/asset-base.js';
 
 test('资源使用固定 HTTPS 基址，允许回环 HTTP，兼容没有 URL 全局的小游戏', () => {
   const saved = globalThis.URL;

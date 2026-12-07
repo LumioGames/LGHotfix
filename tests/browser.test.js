@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import 'fake-indexeddb/auto'
-import { createBrowserStore, createHttpTransport } from '../src/browser.js'
+import { createBrowserStore, createHttpTransport } from '@lumiogames/update-kit/browser'
 
 const scope = { app: 'demo', target: 'web', channel: 'stable', abi: 1 }
 const hash = 'a'.repeat(64)

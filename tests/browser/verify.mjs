@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
-import { currentPath, objectPath } from '../src/protocol.js';
+import { currentPath, objectPath } from '@lumiogames/update-kit/protocol';
 
+const sdkEntry = import.meta.resolve('@lumiogames/update-kit');
 const scope = { app: 'browser-example', target: 'web', channel: 'test', abi: 1 };
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const keys = { test: Buffer.from(publicKey.export({format: 'jwk'}).x, 'base64url').toString('hex') };
@@ -38,7 +39,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', '<!doctype html><html lang="zh" data-build="' + build + '"><title>更新插件验收</title></html>');
     if (url.pathname === '/update-build.json') return send(200, 'application/json', JSON.stringify({ build }));
     if (/^\/sdk\/[a-z-]+\.js$/.test(url.pathname)) {
-      const module = new URL('../src/' + url.pathname.slice('/sdk/'.length), import.meta.url);
+      const module = new URL(url.pathname.slice('/sdk/'.length), sdkEntry);
       return send(200, 'text/javascript', await readFile(module));
     }
     if (!online) return send(503, 'text/plain', 'offline');

@@ -112,8 +112,8 @@ for (const [name, create] of [['WebCrypto', createWebCrypto], ['portable', creat
 }
 
 test('小游戏缺少 TextEncoder、WebCrypto 时便携入口仍能验证中文和四字节字形', () => {
-  const portable = new URL('../src/portable-crypto.js', import.meta.url).href;
-  const protocol = new URL('../src/protocol.js', import.meta.url).href;
+  const portable = import.meta.resolve('@lumiogames/update-kit/portable-crypto');
+  const protocol = import.meta.resolve('@lumiogames/update-kit/protocol');
   const script = [
     'delete globalThis.TextEncoder; delete globalThis.crypto;',
     'const { createPortableCrypto } = await import(process.argv[1]);',

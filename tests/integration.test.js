@@ -21,8 +21,8 @@ test('同一安装经两个 HTTP 源升级，已打开的一局锁版，离线�
 test('从符号链接目录直接启动验收样例时执行完整流程并输出 verify OK', async t => {
   const root = await mkdtemp(join(tmpdir(), 'update-example-link-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const linkedPackage = join(root, 'linked-kit')
-  await symlink(fileURLToPath(new URL('../', import.meta.url)), linkedPackage, process.platform === 'win32' ? 'junction' : 'dir')
-  const { stdout } = await promisify(execFile)(process.execPath, [join(linkedPackage, 'examples', 'verify.mjs')])
+  const linkedRepository = join(root, 'linked-repo')
+  await symlink(fileURLToPath(new URL('../', import.meta.url)), linkedRepository, process.platform === 'win32' ? 'junction' : 'dir')
+  const { stdout } = await promisify(execFile)(process.execPath, [join(linkedRepository, 'examples', 'verify.mjs')])
   assert.match(stdout.trimEnd(), /(?:^|\n)verify OK$/)
 })
