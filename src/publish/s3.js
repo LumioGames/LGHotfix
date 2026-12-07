@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { assetBaseUrl } from '../asset-base.js'
 import { safeName } from '../format.js'
-import { currentPath, objectPath, scopePath } from '../protocol.js'
+import { scopePath } from '../protocol.js'
 import { checkPublished } from './published.js'
 
 const immutable = 'public, max-age=31536000, immutable'
@@ -78,12 +78,13 @@ export async function openS3Origin(config) {
   }
 
   async function immutableObject(release, asset) {
-    const path = objectPath(asset.sha256)
+    const path = asset.path
     let stored = await get(path)
     if (!stored) {
       const stream = createReadStream(join(release.directory, path))
       try {
-        await put(path, stream, asset.size, asset.type, immutable, { IfNoneMatch: '*' },
+        const cache = release.probe && path.startsWith('objects/') ? immutable + ', no-transform' : immutable
+        await put(path, stream, asset.size, asset.type, cache, { IfNoneMatch: '*' },
           Buffer.from(asset.sha256, 'hex').toString('base64'))
       } catch (error) {
         if (!contention(error)) throw error
@@ -103,7 +104,7 @@ export async function openS3Origin(config) {
 
   async function prepare(release) {
     await checkConditions()
-    const path = currentPath(release.manifest)
+    const path = release.head
     const archive = 'releases/' + scopePath(release.manifest) + '/' + release.manifest.sequence + '.json'
     async function current() {
       const observed = await textAt(path)
@@ -113,7 +114,7 @@ export async function openS3Origin(config) {
     await current()
     return {
       async stage() {
-        for (const asset of release.objects) await immutableObject(release, asset)
+        for (const asset of release.files) await immutableObject(release, asset)
         let saved = await textAt(archive)
         if (!saved) {
           try { await putText(archive, release.text, 'application/json', immutable, { IfNoneMatch: '*' }) }
@@ -126,7 +127,8 @@ export async function openS3Origin(config) {
       async promote() {
         // 每次竞争后重读并验签。只可从已观察到的前一 ETag 前进。
         let previous = await current()
-        for (let attempt = 0; attempt < 8; attempt++) {
+        const attempts = release.probe ? 1 : 8
+        for (let attempt = 0; attempt < attempts; attempt++) {
           if (previous?.text === release.text) return
           const expected = previous ? { IfMatch: previous.etag } : { IfNoneMatch: '*' }
           try {
@@ -135,7 +137,7 @@ export async function openS3Origin(config) {
           previous = await current()
           if (previous?.text === release.text) return
         }
-        throw new Error('S3 版本入口持续发生条件写竞争，请重新发布 ' + path)
+        throw new Error('S3 版本入口发生条件写竞争，请重新发布 ' + path)
       },
     }
   }

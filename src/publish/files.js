@@ -90,7 +90,6 @@ export async function buildDirectory(output, build) {
   }
   const stage = await mkdtemp(join(dirname(destination), '.update-package-'))
   try {
-    await mkdir(join(stage, 'objects'))
     const result = await build(stage)
     if (prior && process.platform === 'win32') await rmdir(destination)
     await rename(stage, destination)
@@ -117,10 +116,10 @@ export async function makeMirrorDirectory(root, parts) {
 }
 
 // 对素材只读一次源文件，先复制再计算摘要，避免素材在读取两次之间变化而签发错误对象。
-export async function importSourceAsset(source, stage, privateFileStat) {
+export async function importSourceAsset(source, stage, signer) {
   const info = await stat(source)
   if (!info.isFile()) throw new Error('素材不是普通文件 ' + source)
-  if (info.dev === privateFileStat.dev && info.ino === privateFileStat.ino) {
+  if (info.dev === signer.info.dev && info.ino === signer.info.ino) {
     throw new Error('签名私钥不能作为素材')
   }
   const objects = join(stage, 'objects')
@@ -128,6 +127,7 @@ export async function importSourceAsset(source, stage, privateFileStat) {
   try {
     await copyFile(source, temp, constants.COPYFILE_EXCL)
     const asset = await fingerprint(temp)
+    if (asset.sha256 === signer.digest) throw new Error('签名私钥不能作为素材')
     const name = join(objects, asset.sha256)
     if (!(await fileStatus(name))) await rename(temp, name)
     return asset

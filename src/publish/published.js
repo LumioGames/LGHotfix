@@ -1,9 +1,11 @@
+import { verifyProbe } from '../hotfix/protocol.js'
 import { verifyEnvelope } from '../protocol.js'
 import { parseJson } from './files.js'
 
 // 本地源和对象存储都用签名内容判定能否前进。ETag 仅参与对象存储的比较交换。
 export async function checkPublished(text, release, historical, name) {
-  const current = await verifyEnvelope(text, release.manifest, release.crypto)
+  const verify = release.probe ? verifyProbe : verifyEnvelope
+  const current = await verify(text, release.manifest, release.crypto)
   if (current.sequence > release.manifest.sequence) throw new Error('拒绝回退已发布序号 ' + name)
   if (historical || current.sequence === release.manifest.sequence) {
     const previous = parseJson(text, '已发布的版本')

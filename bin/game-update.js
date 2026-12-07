@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { generateKeys, packRelease, rollBack } from '../src/publish/archive.js'
+import { requiredAssets } from '../src/hotfix/protocol.js'
 import { publishRelease } from '../src/publish/mirrors.js'
 
 const usage = `game-update keygen --private FILE --public FILE --key-id ID
@@ -9,6 +10,7 @@ game-update publish --from DIR --keys FILE --mirror DIR [--mirror DIR ...]
 game-update publish --from DIR --keys FILE --origins FILE [--mirror DIR ...]
 game-update rollback --from DIR --sequence N --out DIR
 
+format 2 的 pack 和 rollback 生成 client-bundle/ 与 cdn-release/。publish 和 rollback 的 --from 指向 cdn-release/。
 pack 和 rollback 从 UPDATE_KIT_SIGNING_KEY_FILE 读取私钥文件。`
 
 const flags = {
@@ -45,7 +47,13 @@ async function main(args) {
       manifest = await rollBack(values.from, Number(values.sequence), values.out)
       break
   }
-  console.log(command + ' OK，序号 ' + manifest.sequence + '，资源 ' + manifest.assets.length + ' 项')
+  let summary = command + ' OK，序号 ' + manifest.sequence + '，资源 ' + manifest.assets.length + ' 项'
+  if (command === 'pack' && manifest.format === 2) {
+    const required = new Map(requiredAssets(manifest).map(asset => [asset.sha256, asset.size]))
+    const size = [...required.values()].reduce((total, bytes) => total + bytes, 0)
+    summary += '，启动必需 ' + required.size + ' 个对象、' + size + ' 字节'
+  }
+  console.log(summary)
 }
 
 try { await main(process.argv.slice(2)) } catch (error) {

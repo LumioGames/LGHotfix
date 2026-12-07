@@ -1,13 +1,13 @@
 import { mkdir, open, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { currentPath, objectPath, scopePath } from '../protocol.js'
+import { scopePath } from '../protocol.js'
 import { copyChecked, fileStatus, makeMirrorDirectory, parseJson, replaceHead, writeImmutable, writeNewFile } from './files.js'
 import { openRelease } from './archive.js'
 import { checkPublished } from './published.js'
 import { openS3Origin } from './s3.js'
 
 // 锁放在镜像所处文件系统上。SQLite 的 OS 文件锁在进程崩溃时自动释放。
-// 同一文件系统的全部发布者须能共享这些锁，静态站仅对外暴露三个资源前缀。
+// 同一文件系统的全部发布者须能共享这些锁，静态站仅对外暴露发行资源前缀。
 async function lockMirror(root) {
   const { DatabaseSync } = await import('node:sqlite')
   const control = join(root, '.update-kit-publish')
@@ -41,15 +41,15 @@ async function prepareDestination(root, release) {
   const archive = await makeMirrorDirectory(root, ['releases', ...parts])
   await makeMirrorDirectory(root, ['channels', ...parts])
   await makeMirrorDirectory(root, ['objects'])
-  const head = join(root, currentPath(release.manifest))
+  if (release.probe) await makeMirrorDirectory(root, ['manifests'])
+  const head = join(root, release.head)
   const saved = join(archive, release.manifest.sequence + '.json')
   const previous = await validateHead(head, release, false)
   await validateHead(saved, release, true)
   return {
     async stage() {
-      for (const asset of release.objects) {
-        const relative = objectPath(asset.sha256)
-        await copyChecked(join(release.directory, relative), join(root, relative), asset)
+      for (const file of release.files) {
+        await copyChecked(join(release.directory, file.path), join(root, file.path), file)
       }
       await writeImmutable(saved, temp => writeNewFile(temp, release.text), path => validateHead(path, release, true))
       await validateHead(saved, release, true)

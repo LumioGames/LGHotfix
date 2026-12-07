@@ -2,9 +2,11 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sig
 import { lstat, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { createWebCrypto, objectPath, validateManifest, verifyEnvelope } from '../protocol.js'
+import { createWebCrypto, currentPath, objectPath, validateManifest, verifyEnvelope } from '../protocol.js'
 import { isProgramFile, safeName } from '../format.js'
-import { buildDirectory, copyChecked, importSourceAsset, parseJson, verifyObject, writeNewFile } from './files.js'
+import { createCdnDirectory, packHotfix, readHotfixManifest, saveHotfix } from './hotfix.js'
+import { MAX_PROBE_BYTES, versionPath } from '../hotfix/protocol.js'
+import { buildDirectory, copyChecked, fileStatus, importSourceAsset, parseJson, verifyObject, writeNewFile } from './files.js'
 
 function publicHex(privateKey) {
   const jwk = createPublicKey(privateKey).export({ format: 'jwk' })
@@ -66,9 +68,14 @@ export async function packRelease(configPath, output) {
   const { app, target, channel, abi, sequence, release, keyId } = config
   const identity = { format: 1, app, target, channel, abi, sequence, release }
   checkKeyId(keyId)
+  if (config.format !== undefined && ![1, 2].includes(config.format)) throw new Error('不支持的 format 版本')
+  const signer = await signingKey()
+  if (config.format === 2) {
+    return buildDirectory(output, stage => packHotfix(configPath, config, stage, signer, probe => envelopeText(keyId, signer.key, probe)))
+  }
   if (!Array.isArray(config.assets)) throw new Error('发布配置需要 assets 数组')
-  const { key, info, digest } = await signingKey()
   return buildDirectory(output, async stage => {
+    await mkdir(join(stage, 'objects'))
     const assets = []
     for (const { id, type, file } of config.assets) {
       if (typeof file !== 'string' || !file) throw new Error('素材需要有效的 file 路径')
@@ -76,25 +83,36 @@ export async function packRelease(configPath, output) {
         throw new Error('可执行资源随程序包发布 ' + file)
       }
       const source = resolve(dirname(configPath), file)
-      const content = await importSourceAsset(source, stage, info)
-      if (content.sha256 === digest) throw new Error('签名私钥不能作为素材')
+      const content = await importSourceAsset(source, stage, signer)
       assets.push({ id, type, ...content })
     }
     assets.sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
     const manifest = validateManifest({ ...identity, assets })
-    return saveCatalog(stage, manifest, keyId, key)
+    return saveCatalog(stage, manifest, keyId, signer.key)
   })
 }
 
-export async function openRelease(directory, keys) {
-  const text = await readFile(join(directory, 'manifest.json'), 'utf8')
+async function releaseEnvelope(directory) {
+  const path = join(directory, 'version.json')
+  const info = await fileStatus(path)
+  if (!info) return { text: await readFile(join(directory, 'manifest.json'), 'utf8'), hotfix: false }
+  if (!info.isFile() || info.size > MAX_PROBE_BYTES) throw new Error('Invalid probe file or size')
+  return { text: await readFile(path, 'utf8'), hotfix: true }
+}
+
+export async function openRelease(directory, keys, sourceEnvelope) {
+  const { text, hotfix } = sourceEnvelope ?? await releaseEnvelope(directory)
   const untrusted = parseJson(text, '发布信封')
-  const claimedScope = parseJson(untrusted.payload, '签名清单')
-  // 发布端按已验证的清单选择镜像路径。客户端另有首包绑定的预期 scope。
+  const claimedScope = parseJson(untrusted.payload, '签名内容')
   const crypto = createWebCrypto(keys, webcrypto.subtle)
-  const manifest = await verifyEnvelope(text, claimedScope, crypto)
-  const catalog = parseJson(await readFile(join(directory, 'catalog.json'), 'utf8'), '基础资源清单')
-  if (!isDeepStrictEqual(catalog, manifest)) throw new Error('catalog.json 与已签名清单不一致')
+  const metadata = hotfix
+    ? await readHotfixManifest(directory, text, claimedScope, crypto)
+    : { manifest: await verifyEnvelope(text, claimedScope, crypto) }
+  const { manifest, probe, catalog } = metadata
+  if (!hotfix) {
+    const base = parseJson(await readFile(join(directory, 'catalog.json'), 'utf8'), '基础资源清单')
+    if (!isDeepStrictEqual(base, manifest)) throw new Error('catalog.json 与已签名清单不一致')
+  }
   if (!(await lstat(join(directory, 'objects'))).isDirectory()) throw new Error('objects 不是实际目录')
   const objects = new Map()
   for (const asset of manifest.assets) {
@@ -103,22 +121,32 @@ export async function openRelease(directory, keys) {
     objects.set(asset.sha256, asset)
   }
   for (const asset of objects.values()) await verifyObject(join(directory, objectPath(asset.sha256)), asset)
-  return { directory, text, manifest, envelope: untrusted, objects: [...objects.values()], crypto }
+  const files = [...objects.values()].map(asset => ({ ...asset, path: objectPath(asset.sha256) }))
+  if (catalog) files.push(catalog)
+  const head = hotfix ? versionPath(manifest) : currentPath(manifest)
+  return { directory, text, manifest, probe, envelope: untrusted, objects: [...objects.values()], files, head, crypto }
 }
 
 export async function rollBack(directory, sequence, output) {
-  const { key } = await signingKey()
-  const { keyId } = parseJson(await readFile(join(directory, 'manifest.json'), 'utf8'), '回滚源信封')
+  const { key, digest } = await signingKey()
+  const source = await releaseEnvelope(directory)
+  const { keyId } = parseJson(source.text, '回滚源信封')
   checkKeyId(keyId)
-  const archive = await openRelease(directory, { [keyId]: publicHex(key) })
+  const archive = await openRelease(directory, { [keyId]: publicHex(key) }, source)
   if (!Number.isSafeInteger(sequence) || sequence <= archive.manifest.sequence) {
     throw new Error('回滚序号必须高于原清单的序号')
   }
-  const manifest = validateManifest({ ...archive.manifest, sequence })
+  const manifest = { ...archive.manifest, sequence }
   return buildDirectory(output, async stage => {
+    const dest = source.hotfix ? await createCdnDirectory(stage) : stage
+    if (!source.hotfix) await mkdir(join(stage, 'objects'))
     for (const asset of archive.objects) {
+      if (asset.sha256 === digest) throw new Error('签名私钥不能作为素材')
       const path = objectPath(asset.sha256)
-      await copyChecked(join(directory, path), join(stage, path), asset)
+      await copyChecked(join(directory, path), join(dest, path), asset)
+    }
+    if (source.hotfix) {
+      return saveHotfix(stage, dest, manifest, archive.probe.minProgramVersion, probe => envelopeText(keyId, key, probe))
     }
     return saveCatalog(stage, manifest, keyId, key)
   })
