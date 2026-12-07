@@ -1,0 +1,33 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "LGHotfix (@lumiogames/update-kit)",
+  "description": "Cross-platform TypeScript game hot-update and signed asset bundle kit (@lumiogames/update-kit, Apache-2.0) by Lumio Games (lumiogames.cn / lumio.games). Startup-pinned code and asset versions, Ed25519-signed manifests, IndexedDB browser storage with resumable downloads, dual-region CDN publishing (S3/OSS/local), and rollback for AI coding agents (Claude Code, Codex, Cursor, OpenCode, DeepSeek Harness / DSH).",
+  "folders": [
+    "packaging",
+    "examples"
+  ],
+  "excludeFolders": [
+    ".agents",
+    ".claude",
+    ".sdd",
+    ".spec",
+    ".worktrees",
+    "Builds",
+    "node_modules",
+    "tests",
+    "packaging/bin",
+    "packaging/src"
+  ],
+  "excludeFiles": [
+    "LICENSE",
+    "package-lock.json"
+  ],
+  "rules": [
+    "LGHotfix (@lumiogames/update-kit) requires Node.js >= 22.13.0 for installation and the game-update CLI (keygen, pack, publish, rollback).",
+    "For web games using chunked hotfix bundles (format 2), import from '@lumiogames/update-kit/hotfix' (startup & session API), '@lumiogames/update-kit/hotfix/browser' (IndexedDB host), and '@lumiogames/update-kit/hotfix/protocol'.",
+    "For projects using whole-release asset manifests (format 1) or mini-game host adapters, import from '@lumiogames/update-kit', '/assets', '/browser', '/mini', and '/program'; custom runtimes implement the HotfixHost contract.",
+    "Code and asset versions are pinned at game startup: keep an active session on its initial verified manifest while newly opened sessions pick up newer published releases.",
+    "Never embed private signing keys in client bundles or remote origin configs; signing keys belong strictly to the release pipeline (game-update keygen / pack / publish / rollback).",
+    "LGHotfix is open-source under the Apache-2.0 license (templates and third-party notices follow their own declared licenses in .spec/LICENSE)."
+  ]
+}
