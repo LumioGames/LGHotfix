@@ -47,3 +47,9 @@ status: in_progress
 **Files** `test-browser/hotfix.mjs`、`README.md`、`.spec/knowledge/standards/{deployment,testing,project-structure}.md`、包公开导出与 npm 脚本（由主工作区登记）。共享写入物为发布命令、包入口及锁文件。
 **接口** 从公开 hotfix 与 hotfix/browser 入口使用上述三张实现卡。使用已登记的 Vite 开发依赖构建真实网页入口及动态分块，启动壳加载一份配套程序，正常导航后切到下一份程序。示例接入与发布配置同实际包导出、CLI 和双产物一致。
 **验收** 制作临时签名包并发布到本地源，用真实 Chrome 验证首次启动进度、预取/按需、失败后点重试、旧标签/新导航分别使用配套内容。跑全量回归、现有双源示例、浏览器验收、构建与文档检查，记录实际可用环境；设备或生产能力单独标注。
+
+### Task 6（wave 3）大对象的启动校验与浏览器重试
+
+**Files** `engine/hotfix/{contract,client,browser}.ts`、对应编译件、`test/hotfix-client.test.js`、`test/hotfix-browser.test.js`。整体网页用例由主工作区负责。
+**接口** 在存储桥上提供可选的 `verifyObject(scopeKey, asset)` 和首包 `verify(asset)`。宿主以长度和 SHA-256 复核真实字节，内核可直接准备当前对象。仅有按字节读取能力的宿主沿用内核校验。脚本执行始终校验实际返回的字节。Web 使用已实现的 IndexedDB 分块校验，清单和对象绕开浏览器自己的 HTTP 缓存。
+**验收** 已缓存的大对象及首包对象在具备分块校验的宿主内通过启动，首次消费前的整对象字节读取次数为零。损坏数据无法就绪。一次可被浏览器缓存的错误对象响应后，点击重试能重新触达源站并启动。

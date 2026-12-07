@@ -10,6 +10,7 @@ LGHotfix 是 LumioGames 的跨平台游戏更新插件。游戏接入 `@lumiogam
 
 ```sh
 npm ci
+npm run build
 node .spec/tools/spec-lint.mjs
 npm test
 node examples/verify.mjs

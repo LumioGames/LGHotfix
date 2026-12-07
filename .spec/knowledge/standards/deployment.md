@@ -46,6 +46,8 @@ metadata:
 }
 ```
 
+简单目录也可配置 `"rules": [{"match":"voices/**/*.ogg","group":"chapter-2","idPrefix":"audio","type":"audio/ogg","ext":"ogg"}]`。匹配到 `voices/jp/intro.ogg` 会生成 ID `audio/voices/jp/intro.ogg`，直接依赖为空。图集、模型和其他有依赖的资产通过显式 `assets` 提供 `deps`。规则无匹配、规则重叠或与显式文件重叠时，制作报错。
+
 以下命令从已安装插件的游戏工程运行。私钥保存在发布机，公钥和基础目录随程序交付。将 `artifacts/opening/client-bundle/` 置于此网页构建独有的路径，或嵌入构建，防止仍在启动的旧页面读到被覆盖的包内目录。
 
 ```sh
@@ -104,7 +106,7 @@ npx --no-install game-update publish --from artifacts/opening/cdn-release --keys
 
 - 发布器验证离线制品，再准备所有目标上的对象与历史清单。两地文件都准备好才开始切当前入口。两个独立源不共享一笔事务，入口可能短暂相差一版，但每个入口都指向完整文件。断电或某个目标切换失败，应先读错误，再用同一签名制品重跑；同序冲突会报错，较低序号不能覆盖较高序号。
 - 两区各从对外域名取一次 `version.json`，验证签名、序号、下载样本的长度与摘要，再从真实渠道包验证。不同 CDN 节点看到新入口的时刻取决于缓存配置。目录或桶写入成功，并不能代替公网访问及手机端验收。
-- 要恢复 v1 内容，同时防止旧镜像把客户端降级，就给 v1 签一个高于目前线上序号的新号。例如线上是 2，执行下面两条命令。旧文件已缓存的设备可以零新增下载恢复 v1，程序和存档仍由对应发行渠道管理。
+- 要恢复首次发行的内容，给它签一个高于当前线上序号的新号。例如线上序号为 2，下面两条命令将原内容制作为序号 3 再发布。设备可复用已缓存的相同对象。
 
 ```sh
 npx --no-install game-update rollback --from artifacts/opening/cdn-release --sequence 3 --out artifacts/revert-3

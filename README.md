@@ -21,22 +21,26 @@ async function packaged(path) {
   return response;
 }
 
-const client = createHotfixClient({
-  scope: { app: 'market', target: 'web', channel: 'live', abi: 1 },
-  programVersion: '1.0.0',
-  crypto: createWebCrypto(trustedPublicKeys),
-  host: createWebHotfixHost({ baseUrl: assetOrigin, databaseName: 'market-hotfix' }),
-  bundled: {
-    envelope: await (await packaged('version.json')).text(),
-    manifestBytes: new Uint8Array(await (await packaged('bundled-catalog.json')).arrayBuffer()),
-    async read(asset) {
-      return new Uint8Array(await (await packaged(bundledObjectPath(asset))).arrayBuffer());
+async function createClient() {
+  return createHotfixClient({
+    scope: { app: 'market', target: 'web', channel: 'live', abi: 1 },
+    programVersion: '1.0.0',
+    crypto: createWebCrypto(trustedPublicKeys),
+    host: createWebHotfixHost({ baseUrl: assetOrigin, databaseName: 'market-hotfix' }),
+    bundled: {
+      envelope: await (await packaged('version.json')).text(),
+      manifestBytes: new Uint8Array(await (await packaged('bundled-catalog.json')).arrayBuffer()),
+      async read(asset) {
+        return new Uint8Array(await (await packaged(bundledObjectPath(asset))).arrayBuffer());
+      },
     },
-  },
-});
+  });
+}
 
+let client;
 async function enter() {
   try {
+    client ??= await createClient();
     const result = await client.start({ onProgress: p => ui.progress(p.loadedBytes, p.totalBytes) });
     if (result.status === 'force-program-update') {
       ui.programUpdateRequired(result.minProgramVersion);
@@ -52,7 +56,7 @@ async function enter() {
 await enter();
 ```
 
-游戏可以在切场时等待 `session.ensureGroup('chapter-2', options)`，也可以用 `session.resolve('chapter-2/boss', options)` 获取单项及其依赖。传入本界面的 AbortSignal 可撤销这次等待。先释放游戏持有的资源句柄，再 `await session.close()`。Web 的业务模块及动态导入随 Vite 同源构建发行，正常打开或刷新网页后加载新代码。小游戏和 Unity 的接入边界与实机验收见[宿主设计](.spec/knowledge/features/rhi-vfs-hotfix.md)。
+游戏可以在切场时等待 `session.ensureGroup('chapter-2', options)`，也可以用 `session.resolve('chapter-2/boss', options)` 准备依赖并获取该资源的句柄。传入本界面的 AbortSignal 可撤销这次等待。先释放游戏持有的资源句柄，再 `await session.close()`。Web 的业务模块及动态导入随 Vite 同源构建发行，正常打开或刷新网页后加载新代码。[可运行的网页接入示例](test-browser/fixtures/hotfix/bootstrap.ts) · [小游戏和 Unity 宿主设计](.spec/knowledge/features/rhi-vfs-hotfix.md)
 
 ## 本地验收
 
@@ -60,6 +64,7 @@ await enter();
 
 ```sh
 npm ci
+npm run build
 npm test
 node examples/verify.mjs
 ```
