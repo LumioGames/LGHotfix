@@ -170,7 +170,7 @@ export function createWebHotfixHost({ baseUrl, databaseName = 'game-update-kit-h
     },
     async readManifest(hash, size, signal) {
       if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_MANIFEST_BYTES) throw new Error('Invalid manifest size');
-      const bytes = await metadata(await request(manifestPath(hash), 'default', signal), size, signal);
+      const bytes = await metadata(await request(manifestPath(hash), 'no-store', signal), size, signal);
       if (bytes.length !== size) throw new Error('Incomplete manifest');
       return bytes;
     },
@@ -179,6 +179,7 @@ export function createWebHotfixHost({ baseUrl, databaseName = 'game-update-kit-h
     readCachedManifest: store.readCachedManifest,
     writeCachedManifest: store.writeCachedManifest,
     hasObject: store.hasObject,
+    verifyObject: store.hasObject,
     readObject: store.readObject,
     invalidateObject: store.invalidateObject,
     async obtainObject(scope, asset, options) {
@@ -189,7 +190,7 @@ export function createWebHotfixHost({ baseUrl, databaseName = 'game-update-kit-h
         if (await store.hasObject(scope, asset)) { options.onProgress?.(asset.size); return; }
         try {
           const stage = await store.begin(key, asset.size, !!manager);
-          await download(store, key, asset, stage, (headers, signal) => request(path, 'default', signal, headers), options);
+          await download(store, key, asset, stage, (headers, signal) => request(path, 'no-store', signal, headers), options);
         } catch (error) {
           if (!(error instanceof WriterSuperseded) || !await store.hasObject(scope, asset)) throw error;
           options.signal?.throwIfAborted();

@@ -293,3 +293,21 @@ test('valid short 206 can checkpoint its exact extent for another manual request
   assert.deepEqual(calls, ['bytes=2-', 'bytes=4-'])
   assert.deepEqual(await h.readObject(key, asset), data)
 })
+
+test('manual retry bypasses a cacheable corrupt 200 and obtains the corrected immutable representation', async () => {
+  const seen = []
+  let corrected = false
+  const h = host(async (url, { cache }) => {
+    seen.push([url, cache])
+    // A stale HTTP cache keeps serving the first immutable response while origin now has valid bytes.
+    return ok(corrected && cache === 'no-store' ? data : new Uint8Array(data.length),
+      { 'cache-control': 'public, max-age=31536000, immutable' })
+  })
+  await assert.rejects(h.obtainObject(key, asset, {}), /SHA-256/)
+  corrected = true
+  await h.obtainObject(key, asset, {})
+  assert.equal(await h.verifyObject(key, asset), true)
+  assert.equal(await h.verifyObject('other', asset), false)
+  assert.deepEqual(await h.readManifest(asset.sha256, data.length), data)
+  assert.deepEqual(seen.map(([, cache]) => cache), ['no-store', 'no-store', 'no-store'])
+})

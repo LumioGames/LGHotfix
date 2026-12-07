@@ -55,6 +55,8 @@ export interface HotfixHost {
   readCachedManifest(scopeKey: string, hash: string): Promise<Uint8Array | null>;
   writeCachedManifest(scopeKey: string, hash: string, bytes: Uint8Array): Promise<void>;
   hasObject(scopeKey: string, asset: AssetV2): Promise<boolean>;
+  /** Verify the stored length and SHA-256 in the host. Missing or damaged data returns false. I/O failures reject. */
+  verifyObject?(scopeKey: string, asset: AssetV2): Promise<boolean>;
   obtainObject(scopeKey: string, asset: AssetV2, options: ObjectDownloadOptions): Promise<void>;
   readObject(scopeKey: string, asset: AssetV2): Promise<Uint8Array>;
   invalidateObject(scopeKey: string, asset: AssetV2): Promise<void>;
@@ -68,6 +70,8 @@ export interface HotfixOptions {
   readonly bundled: {
     readonly envelope: string;
     readonly manifestBytes: Uint8Array;
+    /** Verify the installed length and SHA-256 in the host. A mismatch returns false. */
+    verify?(asset: AssetV2): Awaitable<boolean>;
     read(asset: AssetV2): Awaitable<Uint8Array>;
     uri?(asset: AssetV2): Awaitable<string | undefined>;
   };

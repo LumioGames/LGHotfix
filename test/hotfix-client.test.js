@@ -352,3 +352,60 @@ test('committing a newer bundled release leaves its catalog readable by another 
   assert.deepEqual(f.fetched, []);
   await Promise.all([first.close(), second.close()]);
 });
+
+test('large required objects are verified once in their owning host before any whole-object read', async () => {
+  const local = Buffer.alloc(2 * 1024 * 1024, 13), cached = Buffer.alloc(local.length, 27);
+  const base = release(1, [asset('installed', 'trial', local)]);
+  const next = release(2, [asset('renamed', 'boot', local), asset('cache-hit', 'first', cached),
+    asset('cache-alias', 'boot', cached)]);
+  const f = fixture(base, next), scanned = [], read = [];
+  f.objects.set(digest(cached), cached);
+  f.host.hasObject = () => assert.fail('full cache scan performed in addition to the verification bridge');
+  f.host.verifyObject = async (_, a) => {
+    scanned.push(a.sha256);
+    const bytes = f.objects.get(a.sha256);
+    return bytes?.length === a.size && digest(bytes) === a.sha256;
+  };
+  f.host.readObject = async (_, a) => { read.push(a.id); return f.objects.get(a.sha256); };
+  const bundle = { ...base,
+    verify(a) { scanned.push(a.sha256); return a.size === local.length && digest(base.read(a)) === a.sha256; },
+    read(a) { read.push(a.id); return base.read(a); },
+  };
+  const { session } = await f.client({ bundled: bundle }).start();
+  assert.deepEqual(scanned.sort(), [digest(local), digest(cached)].sort());
+  assert.deepEqual(read, []);
+  assert.deepEqual(f.requests, []);
+  const h = await session.resolve('cache-hit');
+  assert.deepEqual(await h.readBytes(), new Uint8Array(cached));
+  assert.deepEqual(read, ['cache-hit']);
+  await h.release();
+  await session.close();
+});
+
+test('a failed bundled verification blocks startup and a host I/O failure is observable without a download', async () => {
+  const base = release(1, [asset('on-disc', 'trial')]);
+  const next = release(2, [asset('on-disc', 'boot')]);
+  const f = fixture(base, next);
+  await assert.rejects(f.client({ bundled: { ...base, verify: () => false } }).start(), /bundled.*integrity|integrity.*bundled/i);
+  assert.equal(f.host.head, null);
+  const disk = fixture(release(1), next);
+  disk.host.verifyObject = () => { throw new Error('storage unavailable'); };
+  await assert.rejects(disk.client().start(), /storage unavailable/);
+  assert.deepEqual(disk.requests, []);
+  assert.equal(disk.host.head, null);
+});
+
+test('script consumers still verify the bytes returned after an earlier host-side verification', async () => {
+  const unity = { scope: { target: 'unity-windows' } };
+  const script = { ...asset('entry.mjs', 'boot', '12345'), kind: 'script', ext: 'mjs', type: 'text/javascript' };
+  const f = fixture(release(1, [], unity), release(2, [script], unity));
+  let verified = 0;
+  f.host.verifyObject = async () => { verified++; return true; };
+  f.host.readObject = async () => Buffer.from('54321');
+  const { session } = await f.client({ approvedAssets: true, allowScripts: true }).start();
+  assert.equal(verified, 1);
+  const h = await session.resolve('entry.mjs');
+  await assert.rejects(h.readBytes(), /SHA-256/);
+  await h.release();
+  await session.close();
+});

@@ -51,8 +51,18 @@ export function createHotfixClient(options) {
         return copy;
     }
     function objectAccess(files) {
-        const verified = new Set();
-        const has = async (a) => files.has(a.sha256) || await host.hasObject(key, a);
+        const verified = new Map();
+        const has = async (a) => {
+            const local = files.get(a.sha256);
+            if (local) {
+                if (local.size !== a.size)
+                    return false;
+                if (!bundled.verify || verified.get(a.sha256) === a.size)
+                    return true;
+                return bundled.verify(local);
+            }
+            return host.verifyObject ? host.verifyObject(key, a) : host.hasObject(key, a);
+        };
         const read = async (a) => {
             const local = files.get(a.sha256);
             if (local)
@@ -72,15 +82,18 @@ export function createHotfixClient(options) {
         };
         const scheduler = new ObjectScheduler(async (a, request) => {
             if (await has(a)) {
-                // Presence metadata alone cannot establish that the cached bytes are readable.
-                if (!verified.has(a.sha256))
+                // Only a trusted verification bridge can replace hashing the actual bytes in the core.
+                const verifier = files.has(a.sha256) ? bundled.verify : host.verifyObject;
+                if (!verifier && verified.get(a.sha256) !== a.size)
                     await read(a);
             }
             else {
+                if (files.has(a.sha256))
+                    throw new Error('Bundled object integrity mismatch for ' + a.id);
                 request.signal?.throwIfAborted();
                 await host.obtainObject(key, a, request);
             }
-            verified.add(a.sha256);
+            verified.set(a.sha256, a.size);
         });
         return { has, read, uri, scheduler };
     }
