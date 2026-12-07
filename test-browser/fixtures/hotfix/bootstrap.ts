@@ -20,7 +20,7 @@ const output = document.querySelector<HTMLOutputElement>('#asset')!;
 const root = new URL('/program/' + __PROGRAM__.build + '/client-bundle/', location.href);
 
 async function packaged(path: string) {
-  const response = await fetch(new URL(path, root), { redirect: 'error' });
+  const response = await fetch(new URL(path, root), { cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw Error('首包读取失败 ' + response.status);
   return response;
 }
@@ -41,23 +41,26 @@ async function createClient() {
   });
 }
 
-let client: Awaited<ReturnType<typeof createClient>>;
+let activeSession: HotfixSession | undefined;
 async function enter() {
   retry.hidden = true;
   status.textContent = '准备资源';
   try {
-    client ??= await createClient();
-    const result = await client.start({ onProgress: ({ loadedBytes, totalBytes }) => {
-      progress.max = totalBytes || 1;
-      progress.value = loadedBytes;
-      if (totalBytes > 0) progress.dataset.seen = 'true';
-    } });
-    if (result.status === 'force-program-update') {
-      status.textContent = '程序版本不足 ' + result.minProgramVersion;
-      return;
+    if (!activeSession) {
+      const client = await createClient();
+      const result = await client.start({ onProgress: ({ loadedBytes, totalBytes }) => {
+        progress.max = totalBytes || 1;
+        progress.value = loadedBytes;
+        if (totalBytes > 0) progress.dataset.seen = 'true';
+      } });
+      if (result.status === 'force-program-update') {
+        status.textContent = '程序版本不足 ' + result.minProgramVersion;
+        return;
+      }
+      activeSession = result.session;
     }
     const { readText } = await import('./scene');
-    const session: HotfixSession = result.session;
+    const session = activeSession;
     const config = await readText(session, 'config');
     status.textContent = [__PROGRAM__.build, config, session.manifest.sequence].join('/');
     progress.value = progress.max;

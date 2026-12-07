@@ -9,6 +9,8 @@ import { createSession } from './session.js';
 export type * from './contract.js';
 export type { CompactionResult, Crypto, Scope } from '../../types.js';
 
+class ObjectIntegrityError extends Error {}
+
 interface Release {
   envelope: string;
   probe: ProbeV2;
@@ -61,30 +63,60 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
 
   async function checked(asset: AssetV2, raw: Uint8Array): Promise<Uint8Array> {
     if (!ArrayBuffer.isView(raw) || Object.prototype.toString.call(raw) !== '[object Uint8Array]' ||
-        raw.byteLength !== asset.size) throw new Error('Object integrity: size mismatch for ' + asset.id);
+        raw.byteLength !== asset.size) throw new ObjectIntegrityError('Object integrity: size mismatch for ' + asset.id);
     const copy = new Uint8Array(raw);
-    if (await crypto.digest(copy) !== asset.sha256) throw new Error('Object SHA-256 mismatch for ' + asset.id);
+    if (await crypto.digest(copy) !== asset.sha256) throw new ObjectIntegrityError('Object SHA-256 mismatch for ' + asset.id);
     return copy;
   }
 
   function objectAccess(files: Map<string, AssetV2>) {
     const verified = new Map<string, number>();
-    const has = async (a: AssetV2) => {
-      const local = files.get(a.sha256);
-      if (local) {
-        if (local.size !== a.size) return false;
-        if (!bundled.verify || verified.get(a.sha256) === a.size) return true;
-        return bundled.verify(local);
-      }
-      return host.verifyObject ? host.verifyObject(key, a) : host.hasObject(key, a);
-    };
     const read = async (a: AssetV2) => {
       const local = files.get(a.sha256);
-      if (local) return checked(a, await bundled.read(local));
-      try { return await checked(a, await host.readObject(key, a)); }
-      catch (error) {
+      try {
+        const raw = local ? await bundled.read(local) : await host.readObject(key, a);
+        return await checked(a, raw);
+      } catch (error) {
         verified.delete(a.sha256);
-        await host.invalidateObject(key, a);
+        if (!local) await host.invalidateObject(key, a);
+        throw error;
+      }
+    };
+
+    async function inspect(a: AssetV2, local?: AssetV2): Promise<boolean> {
+      if (local && bundled.verify) return bundled.verify(local);
+      if (!local) {
+        if (host.verifyObject) return host.verifyObject(key, a);
+        if (!await host.hasObject(key, a)) return false;
+        if (verified.get(a.sha256) === a.size) return true;
+      }
+      await read(a);
+      return true;
+    }
+
+    const inspections = new Map<string, Promise<boolean>>();
+    async function available(a: AssetV2, preparing: boolean): Promise<boolean> {
+      const local = files.get(a.sha256);
+      if (local && local.size !== a.size) return false;
+      const pending = inspections.get(a.sha256);
+      if (pending) return pending;
+      if (local && verified.get(a.sha256) === a.size) return true;
+      // A web bundle reader may fetch. A status poll can join an existing preparation.
+      if (local && !preparing && !bundled.verify) return false;
+      const inspection = Promise.resolve().then(() => inspect(a, local)).then(ready => {
+        if (ready) verified.set(a.sha256, a.size);
+        else verified.delete(a.sha256);
+        return ready;
+      }).finally(() => { inspections.delete(a.sha256); });
+      inspections.set(a.sha256, inspection);
+      return inspection;
+    }
+
+    const has = async (a: AssetV2) => {
+      try { return await available(a, false); }
+      catch (error) {
+        if (error instanceof ObjectIntegrityError || (error instanceof Error &&
+            (error.name === 'NotFoundError' || ('code' in error && error.code === 'ENOENT')))) return false;
         throw error;
       }
     };
@@ -93,16 +125,12 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
       return local ? bundled.uri?.(local) : host.objectUri?.(key, a);
     };
     const scheduler = new ObjectScheduler(async (a, request) => {
-      if (await has(a)) {
-        // Only a trusted verification bridge can replace hashing the actual bytes in the core.
-        const verifier = files.has(a.sha256) ? bundled.verify : host.verifyObject;
-        if (!verifier && verified.get(a.sha256) !== a.size) await read(a);
-      } else {
+      if (!await available(a, true)) {
         if (files.has(a.sha256)) throw new Error('Bundled object integrity mismatch for ' + a.id);
         request.signal?.throwIfAborted();
         await host.obtainObject(key, a, request);
+        verified.set(a.sha256, a.size);
       }
-      verified.set(a.sha256, a.size);
     });
     return { has, read, uri, scheduler };
   }

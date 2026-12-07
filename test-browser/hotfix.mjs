@@ -23,6 +23,8 @@ const privateKey = join(scratch, 'signing.pem');
 const site = new Map();
 const requests = new Map();
 let activeProgram = 'A';
+const catalogA = '/program/A/client-bundle/bundled-catalog.json';
+let catalogReads = 0;
 let failObject;
 let corruptObject;
 let browser;
@@ -98,6 +100,12 @@ function serve(req, res) {
     res.end(bytes);
   }
   if (path === '/') return send(200, 'text/html; charset=utf-8', site.get('/program/' + activeProgram + '/index.html'));
+  if (path === catalogA && ++catalogReads === 1) {
+    const torn = Buffer.from(site.get(path));
+    torn[0] ^= 1;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400, immutable' });
+    return res.end(torn);
+  }
   if (site.has(path)) {
     const mime = { '.js': 'text/javascript', '.json': 'application/json', '.html': 'text/html' };
     return send(200, mime[extname(path)] ?? 'application/octet-stream', site.get(path));
@@ -153,7 +161,14 @@ try {
   context.on('weberror', error => errors.push(error.error().message));
   await a.goto(origin);
   await a.locator('#retry').waitFor({ state: 'visible', timeout: 10000 });
+  assert.match(await a.locator('#status').textContent(), /Manifest SHA-256/);
+  assert.equal(catalogReads, 1);
+  assert.equal(requests.size, 0);
+  await a.locator('#retry').click();
+  await a.locator('#retry').waitFor({ state: 'visible', timeout: 10000 });
   assert.equal(await a.locator('#chapter').isDisabled(), true);
+  assert.equal(catalogReads, 2, '点击重试应重新取得损坏的首包清单');
+  assert.match(await a.locator('#status').textContent(), /503/);
   assert.equal(requests.get('objects/' + sha('config-A2')), 1);
   await a.locator('#retry').click();
   await a.waitForFunction(() => document.querySelector('#status')?.textContent.includes('SHA-256'));

@@ -409,3 +409,75 @@ test('script consumers still verify the bytes returned after an earlier host-sid
   await h.release();
   await session.close();
 });
+
+test('group status counts only verified optional bundled and cached objects, without downloading missing data', async () => {
+  const base = release(1, [asset('local', 'trial', 'yes'), asset('torn', 'trial', 'bad'),
+    asset('missing', 'trial', '---'), asset('alias', 'trial', 'yes')]);
+  const next = release(2, ['yes','bad','---','yes','old','new'].map((data, i) => asset('chapter-' + i, 'later', data)));
+  const f = fixture(base, next), reads = [];
+  base.files.set(digest('bad'), Buffer.from('xxx'));
+  base.files.delete(digest('---'));
+  f.objects.set(digest('old'), Buffer.from('old'));
+  f.objects.set(digest('new'), Buffer.from('xxx'));
+  const bundle = { ...base, read(a) { reads.push(a.sha256); return base.files.get(a.sha256); } };
+  const { session } = await f.client({ bundled: bundle }).start();
+  assert.deepEqual(await session.getGroupStatus('later'), { ready: false, loadedBytes: 3, totalBytes: 15 });
+  assert.deepEqual(reads, [], 'querying status must not invoke a potentially network-backed bundle reader');
+  const handle = await session.resolve('chapter-0');
+  await assert.rejects(session.resolve('chapter-1'), /SHA-256/);
+  await assert.rejects(session.resolve('chapter-2'), /integrity/);
+  const expected = { ready: false, loadedBytes: 6, totalBytes: 15 };
+  assert.deepEqual(await session.getGroupStatus('later'), expected);
+  assert.deepEqual(await session.getGroupStatus('later'), expected);
+  assert.equal(reads.filter(h => h === digest('yes')).length, 1);
+  base.files.set(digest('yes'), Buffer.from('xxx'));
+  await assert.rejects(handle.readBytes(), /SHA-256/);
+  await handle.release();
+  assert.deepEqual(await session.getGroupStatus('later'), { ready: false, loadedBytes: 3, totalBytes: 15 });
+  base.files.set(digest('yes'), Buffer.from('yes'));
+  await (await session.resolve('chapter-0')).release();
+  assert.deepEqual(await session.getGroupStatus('later'), expected);
+  assert.deepEqual(f.requests, []);
+  await session.close();
+});
+
+test('group status reuses verified bytes and propagates storage I/O errors on unknown objects', async () => {
+  const base = release(1, [asset('start', 'boot', 'one'), asset('optional', 'shared', 'two')]);
+  const f = fixture(base), reads = [];
+  f.objects.set(digest('one'), Buffer.from('one'));
+  f.objects.set(digest('two'), Buffer.from('two'));
+  f.host.readObject = async (_, a) => {
+    reads.push(a.id);
+    if (a.id === 'optional') throw new Error('device offline');
+    return f.objects.get(a.sha256);
+  };
+  const { session } = await f.client().start();
+  assert.deepEqual(await session.getGroupStatus('boot'), { ready: true, loadedBytes: 3, totalBytes: 3 });
+  await assert.rejects(session.getGroupStatus('shared'), /device offline/);
+  assert.deepEqual(reads, ['start', 'optional']);
+  assert.deepEqual(f.requests, []);
+  await session.close();
+});
+
+test('polling status joins a local cache verification already in progress during group preparation', async () => {
+  const f = fixture(release(1, [asset('clip', 'shared')]));
+  f.objects.set(digest('clip'), Buffer.from('clip'));
+  const { session } = await f.client().start();
+  const entered = deferred(), resume = deferred();
+  let reads = 0;
+  f.host.readObject = async (_, a) => {
+    reads++;
+    entered.resolve();
+    await resume.promise;
+    return f.objects.get(a.sha256);
+  };
+  const prepare = session.ensureGroup('shared');
+  await entered.promise;
+  const status = session.getGroupStatus('shared');
+  await new Promise(resolve => setImmediate(resolve));
+  resume.resolve();
+  await prepare;
+  assert.deepEqual(await status, { ready: true, loadedBytes: 4, totalBytes: 4 });
+  assert.equal(reads, 1);
+  await session.close();
+});

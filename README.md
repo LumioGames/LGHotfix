@@ -16,7 +16,7 @@ import { createWebCrypto } from '@lumiogames/update-kit/protocol';
 
 const packageRoot = new URL('/game/builds/web-105/client-bundle/', location.origin);
 async function packaged(path) {
-  const response = await fetch(new URL(path, packageRoot), { redirect: 'error' });
+  const response = await fetch(new URL(path, packageRoot), { cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('首包读取失败 ' + response.status);
   return response;
 }
@@ -37,16 +37,18 @@ async function createClient() {
   });
 }
 
-let client;
+let session;
 async function enter() {
   try {
-    client ??= await createClient();
-    const result = await client.start({ onProgress: p => ui.progress(p.loadedBytes, p.totalBytes) });
-    if (result.status === 'force-program-update') {
-      ui.programUpdateRequired(result.minProgramVersion);
-      return;
+    if (!session) {
+      const client = await createClient();
+      const result = await client.start({ onProgress: p => ui.progress(p.loadedBytes, p.totalBytes) });
+      if (result.status === 'force-program-update') {
+        ui.programUpdateRequired(result.minProgramVersion);
+        return;
+      }
+      session = result.session;
     }
-    const session = result.session;
     await engine.enter(session);
     void session.prefetch().catch(error => engine.report(error));
   } catch (error) {
@@ -55,6 +57,8 @@ async function enter() {
 }
 await enter();
 ```
+
+`session.getGroupStatus(group)` 返回已确认就绪的字节和在途下载的累计进度。仅提供 `bundled.read` 的首包资源，在首次准备并校验后计入就绪字节。状态查询只检查本地数据，下载由启动、预取或显式资源请求触发。
 
 游戏可以在切场时等待 `session.ensureGroup('chapter-2', options)`，也可以用 `session.resolve('chapter-2/boss', options)` 准备依赖并获取该资源的句柄。传入本界面的 AbortSignal 可撤销这次等待。先释放游戏持有的资源句柄，再 `await session.close()`。Web 的业务模块及动态导入随 Vite 同源构建发行，正常打开或刷新网页后加载新代码。[可运行的网页接入示例](test-browser/fixtures/hotfix/bootstrap.ts) · [小游戏和 Unity 宿主设计](.spec/knowledge/features/rhi-vfs-hotfix.md)
 
