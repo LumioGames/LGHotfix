@@ -12,7 +12,7 @@ metadata:
 | 资料 | 内容 |
 | --- | --- |
 | [框架架构](features/architecture.md) | 协议、资源会话和缓存生命周期，设计更新流程或接入新引擎时查 |
-| [跨引擎 RHI 热更架构](features/rhi-vfs-hotfix.md) | 跨引擎 RHI 虚拟文件系统、两段式分包边玩边下与全球单域名双源热更设计，规划与对接多端引擎时查 |
+| [跨引擎 RHI 热更架构](features/rhi-vfs-hotfix.md) | 启动定版、签名分包、局内下载及 Web、小游戏和 Unity 的宿主边界，设计或接入热更时查 |
 | [平台调研](features/platforms.md) | 各发行渠道的更新发现、生效时机、官方资料与真机验收条件，接入宿主时查 |
 | [双区发布与回滚](standards/deployment.md) | 制作签名版本并向国内和海外两个源站发布，部署、处理故障或回滚时查 |
 | [游戏接入案例](features/update-kit.md) | 老八煎饼摊的资源清点、实测数据与接入方案，给游戏对接插件时查 |

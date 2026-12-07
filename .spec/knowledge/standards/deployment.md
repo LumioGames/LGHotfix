@@ -10,7 +10,20 @@ metadata:
 
 国内、海外共用一份签名制品。推荐海外 CDN 回源美区服务器，国内 CDN 回源国内对象存储。源站使用相同的对象路径，让国内缓存未命中时也能就近取文件。下载入口可用一个自有 HTTPS 域名按网络区域分流，也可在经审核的目标中分别内置两个域名。两地的发布序号与签名内容一致，玩家切换语言不会触发换版。中国内地加速域名应完成备案，小游戏还须登记实际使用的网络接口域名。[CDN 区域与源站](https://cloud.tencent.com/document/product/228/3149) · [加速域名备案](https://help.aliyun.com/zh/icp-filing/basic-icp-service/product-overview/use-alibaba-cloud-cdn)
 
-## 准备资源
+## 首次正式发行的 format 2 布局
+
+`game-update pack` 在发布配置中读取 `format: 2`、分组和资源依赖。将输出的 `client-bundle/` 随程序交付，`game-update publish --from <输出目录>/cdn-release` 使用同一签名制品准备各源站。回滚从归档的 CDN 制品重新签发更高序号。
+
+| 公开路径 | 站点配置 |
+| --- | --- |
+| `channels/<scope>/version.json` | 每次重新验证，禁负缓存 |
+| `manifests/<sha256>.json` | 不可变，可压缩。校验解码后的原始清单字节 |
+| `objects/<sha256>` | 不可变，禁负缓存和内容转换，支持稳定强 ETag、单段 Range、206 和 Content-Range |
+| `releases/<scope>/<seq>.json` | 不可变的签名探针快照 |
+
+站点同时开放上述四个前缀。跨域 Web 下载需允许 GET、HEAD、OPTIONS 和 Range、If-Range 请求头，向游戏来源暴露 ETag、Content-Range、Content-Length、Content-Encoding。可续传对象在源站和 CDN 禁用动态压缩并配置 `no-transform`。两源先校验完整内容，再分别推进探针。保留正在使用的不可变资源由部署方安排。启动壳只向包内允许的 HTTPS 基址读取。[协议与启动时序](../features/rhi-vfs-hotfix.md) · [HTTP 字节范围](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.1.2)
+
+## 整版基线的制品与验收示例
 
 把真实素材路径放进制作端配置。例如在 `release.json` 中登记头像、声音和文案。文件路径相对于这份配置，发布后玩家只看到稳定 ID 和内容摘要。
 
