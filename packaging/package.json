@@ -1,0 +1,85 @@
+{
+  "name": "@lumiogames/update-kit",
+  "version": "0.1.0",
+  "description": "跨引擎游戏资源与宿主程序更新",
+  "type": "module",
+  "types": "./types.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types.d.ts",
+      "default": "./src/index.js"
+    },
+    "./protocol": {
+      "types": "./types/protocol.d.ts",
+      "default": "./src/protocol.js"
+    },
+    "./assets": {
+      "types": "./types/assets.d.ts",
+      "default": "./src/assets.js"
+    },
+    "./program": {
+      "types": "./types/program.d.ts",
+      "default": "./src/program.js"
+    },
+    "./browser": {
+      "types": "./types/browser.d.ts",
+      "default": "./src/browser.js"
+    },
+    "./mini": {
+      "types": "./types/mini.d.ts",
+      "default": "./src/mini.js"
+    },
+    "./portable-crypto": {
+      "types": "./types/portable-crypto.d.ts",
+      "default": "./src/portable-crypto.js"
+    },
+    "./hotfix": {
+      "types": "./src/hotfix/client.d.ts",
+      "default": "./src/hotfix/client.js"
+    },
+    "./hotfix/browser": {
+      "types": "./src/hotfix/browser.d.ts",
+      "default": "./src/hotfix/browser.js"
+    },
+    "./hotfix/protocol": {
+      "types": "./src/hotfix/protocol.d.ts",
+      "default": "./src/hotfix/protocol.js"
+    }
+  },
+  "bin": {
+    "game-update": "./bin/game-update.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "engine",
+    "tsconfig.hotfix.json",
+    "types",
+    "types.d.ts",
+    "docs",
+    "README.md",
+    "INSTALL.md",
+    "AGENTS.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.hotfix.json"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@noble/ed25519": "3.2.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
+  }
+}

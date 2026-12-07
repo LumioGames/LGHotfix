@@ -1,100 +1,24 @@
 {
-  "name": "@lumiogames/update-kit",
-  "version": "0.1.0",
-  "description": "跨引擎游戏资源与宿主程序更新",
+  "name": "lghotfix-development",
+  "private": true,
   "type": "module",
-  "types": "./types.d.ts",
-  "exports": {
-    ".": {
-      "types": "./types.d.ts",
-      "default": "./src/index.js"
-    },
-    "./protocol": {
-      "types": "./types/protocol.d.ts",
-      "default": "./src/protocol.js"
-    },
-    "./assets": {
-      "types": "./types/assets.d.ts",
-      "default": "./src/assets.js"
-    },
-    "./program": {
-      "types": "./types/program.d.ts",
-      "default": "./src/program.js"
-    },
-    "./browser": {
-      "types": "./types/browser.d.ts",
-      "default": "./src/browser.js"
-    },
-    "./mini": {
-      "types": "./types/mini.d.ts",
-      "default": "./src/mini.js"
-    },
-    "./portable-crypto": {
-      "types": "./types/portable-crypto.d.ts",
-      "default": "./src/portable-crypto.js"
-    },
-    "./hotfix": {
-      "types": "./src/hotfix/client.d.ts",
-      "default": "./src/hotfix/client.js"
-    },
-    "./hotfix/browser": {
-      "types": "./src/hotfix/browser.d.ts",
-      "default": "./src/hotfix/browser.js"
-    },
-    "./hotfix/protocol": {
-      "types": "./src/hotfix/protocol.d.ts",
-      "default": "./src/hotfix/protocol.js"
-    }
-  },
-  "bin": {
-    "game-update": "./bin/game-update.js"
-  },
-  "files": [
-    "bin",
-    "src",
-    "engine",
-    "tsconfig.hotfix.json",
-    "types",
-    "types.d.ts",
-    "examples",
-    "docs",
-    "test",
-    "README.md",
-    "test-browser",
-    ".spec/knowledge",
-    ".spec/decisions",
-    ".spec/plans",
-    ".spec/archive/evidence",
-    ".spec/LICENSE",
-    ".spec/skills/LICENSE-agentspec",
-    ".spec/skills/LICENSE-superpowers",
-    ".spec/skills/LICENSE"
+  "workspaces": [
+    "packaging"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "test:browser": "node test-browser/verify.mjs && node test-browser/hotfix.mjs",
-    "build": "tsc -p tsconfig.hotfix.json"
+    "build": "npm run build --workspace @lumiogames/update-kit",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node tests/browser/verify.mjs && node tests/browser/hotfix.mjs",
+    "example": "node examples/verify.mjs",
+    "packaging": "npm pack ./packaging"
   },
   "engines": {
     "node": ">=22.13.0"
-  },
-  "dependencies": {
-    "@noble/ed25519": "3.2.0",
-    "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1185.0",
     "fake-indexeddb": "6.2.9",
     "playwright-core": "1.57.0",
-    "typescript": "5.9.3",
     "vite": "7.3.7"
-  },
-  "peerDependencies": {
-    "@aws-sdk/client-s3": "^3.1185.0"
-  },
-  "peerDependenciesMeta": {
-    "@aws-sdk/client-s3": {
-      "optional": true
-    }
   }
 }

@@ -1,5 +1,7 @@
 node_modules/
 Builds/
+/lumiogames-update-kit-*.tgz
+/packaging/lumiogames-update-kit-*.tgz
 .DS_Store
 /.claude/skills
 /.claude/agents
