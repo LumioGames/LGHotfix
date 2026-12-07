@@ -24,7 +24,7 @@ node .spec/tools/spec-lint.mjs
 
 `npm run test:browser` 通过 Playwright 启动真实 Chrome 或 Chromium。已有 Chrome 时把 `UPDATE_KIT_CHROME` 设为它的可执行文件，未设置时使用 Playwright 对应的 Chromium。整版用例验证跨页使用资源、离线启动、存档和缓存修复。分包用例用 CLI 签发制品并从同一 Web 样例构建两个版本，验证重试、共享下载和跨页锁版。[整版用例](../../../tests/browser/verify.mjs) · [分包用例](../../../tests/browser/hotfix.mjs) · [Web 样例](../../../examples/web/)
 
-`npm pack ./packaging --dry-run` 可预览随包文件。`npm run packaging` 在仓库根目录生成 tgz。验收时在独立的空项目安装所得文件，再按安装说明检查包入口与 `game-update`。[安装说明](../../../packaging/INSTALL.md)
+`npm pack ./packaging --dry-run` 可预览随包文件。`npm test` 会从独立复制的插件目录打包，核对公开入口、类型、CLI 和接入文档。`npm run packaging` 在仓库根目录生成 tgz。验收时在空项目安装所得文件，再按安装说明检查包入口与 `game-update`。[制品测试](../../../tests/packaging.test.js) · [安装说明](../../../packaging/INSTALL.md)
 
 首次验收的测量值来自真实游戏素材、本机双源及桌面 Chrome。商店测试轨道、宿主真机和公网 CDN 需要对应发行环境。[首次验收结果](../../archive/evidence/2026-12-06-update-kit.md) · [各渠道真机步骤](../features/platforms.md)
 
