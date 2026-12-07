@@ -8,14 +8,25 @@ metadata:
 
 # 工程结构
 
-| 要找的内容 | 工程内的位置 |
-| --- | --- |
-| npm 包入口与公共类型 | [包定义](../../../package.json)、[统一入口](../../../src/index.js)、[公共类型](../../../types.d.ts) |
-| 首发分包热更 | TS 源目录 `engine/hotfix/`，随包 ESM 和声明 `src/hotfix/`，构建配置 `tsconfig.hotfix.json` |
-| 整版资源清单、会话、下载与缓存生命周期 | [协议](../../../src/protocol.js)、[资源运行时](../../../src/assets.js)、[缓存生命周期](../../../src/cache-lifecycle.js) |
-| 平台能力和宿主实现 | [程序更新](../../../src/program.js)、[网页](../../../src/browser.js)、[小游戏](../../../src/mini.js) |
-| 发布端签名、双区发布及回滚 | [命令行入口](../../../bin/game-update.js)、[发布模块](../../../src/publish/) |
-| 验证 | [自动测试](../../../test/)、[分包网页验收](../../../test-browser/hotfix.mjs)、[整版网页验收](../../../test-browser/verify.mjs)、[双源发布演示](../../../examples/verify.mjs) |
-| 文档 | [接入指南](../../../README.md)、[技术知识](../README.md)、[决策](../../decisions/README.md)、[原始实施方案](../../plans/2026-12-06-update-kit.md) |
+安装游戏插件只需 `packaging/`。目录内的包清单声明公开导入、命令行和随包文件，编译好的 ESM、类型声明和游戏接入文档可以直接制作为 npm 包。[包清单](../../../packaging/package.json) · [安装说明](../../../packaging/INSTALL.md)
 
-`src/` 和 `types/` 是游戏接入的代码与声明。发布器的 Node 和云存储依赖由命令行加载。技术资料按 `.spec/` 导航维护，安装包内使用同一份指南。可再生成的本地交付物保存在 `Builds/`。
+## 插件内的模块
+
+| 模块 | 位置 |
+| --- | --- |
+| 分包热更内核 | [TypeScript 源码](../../../packaging/engine/hotfix/) → [ESM 和声明](../../../packaging/src/hotfix/) |
+| 整版资源及宿主接口 | [统一入口](../../../packaging/src/index.js) · [协议](../../../packaging/src/protocol.js) · [资源会话](../../../packaging/src/assets.js) · [缓存生命周期](../../../packaging/src/cache-lifecycle.js) · [类型声明](../../../packaging/types.d.ts) |
+| 平台能力 | [程序更新](../../../packaging/src/program.js) · [网页](../../../packaging/src/browser.js) · [小游戏](../../../packaging/src/mini.js) |
+| 签名、发布与回滚 | [game-update](../../../packaging/bin/game-update.js) · [发布模块](../../../packaging/src/publish/) |
+| 游戏项目接入 | [Web 分包](../../../packaging/docs/web.md) · [整版接口](../../../packaging/docs/whole-release.md) · [发布操作](../../../packaging/docs/deployment.md) · [Agent 提示](../../../packaging/AGENTS.md) |
+
+## 仓库根目录
+
+| 位置 | 用途 |
+| --- | --- |
+| [package.json](../../../package.json) 和 [package-lock.json](../../../package-lock.json) | 私有 npm 工作区的开发依赖、锁文件、编译和验收命令 |
+| [examples/](../../../examples/README.md) | `npm run example:web` 启动可操作的本地 Web 游戏，`npm run example` 运行整版双源演示 |
+| [tests/](../../../tests/) | Node 回归用例、辅助宿主和浏览器验收驱动 |
+| [.spec/](../../AGENTS.md) | 维护规则、架构、决策、开发计划及验收记录 |
+
+根目录的 `npm run packaging` 生成插件 tgz。独立复制 `packaging/` 后，也可在其中执行 `npm pack`。历史交付制品位于本机 `Builds/`。

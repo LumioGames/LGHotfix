@@ -29,7 +29,8 @@
 | 编号 | 决策 | 状态 |
 | --- | --- | --- |
 | [0012](0012-independent-update-kit.md) | 跨引擎更新采用独立插件 | 生效 |
-| [0013](0013-lghotfix-project.md) | LGHotfix 独立维护并沿用已交付的接入标识 | 生效 |
+| [0013](0013-lghotfix-project.md) | LGHotfix 独立维护并沿用已交付的接入标识 | 目录部分由 [0015](0015-plugin-packaging.md) 取代 |
 | [0014](0014-startup-hotfix.md) | 首次发行采用启动定版与会话分包热更 | 生效 |
+| [0015](0015-plugin-packaging.md) | 独立的 packaging 目录交付插件 | 生效 |
 
 0012 沿用首次设计时的编号。

@@ -8,7 +8,7 @@ metadata:
 
 # 老八煎饼摊的资源和接入方案
 
-老八煎饼摊是 LGHotfix 的接入案例。下文的 `Client/app/`、`Tools/` 和 `Config/` 路径均相对于该游戏的工程根目录。插件由当前独立项目维护。游戏侧用法和渠道条件分别见[接入说明](../../../README.md)和[平台调研](platforms.md)。
+老八煎饼摊是 LGHotfix 的接入案例。下文的 `Client/app/`、`Tools/` 和 `Config/` 路径均相对于该游戏的工程根目录。本案例使用插件的整版资源接口，源码由 LGHotfix 独立维护。[整版接入说明](../../../packaging/docs/whole-release.md) · [平台调研](platforms.md)
 
 ## 本作有哪些可复用的资源
 

@@ -48,7 +48,7 @@ metadata:
 
 一次构建生成 `client-bundle/` 和 `cdn-release/`。前者携带 `version.json`、与签名摘要逐字节匹配的 `bundled-catalog.json` 和首包闭包对象。包内对象采用 `objects/<前两位>/<摘要>.<规范后缀>`。后者携带全量不可变清单、对象及待发布探针。
 
-文本、配表、音视频、纹理、字体和 glTF 使用各自的受支持 MIME 与后缀。Unity Bundle 和引擎自定义包可用 `application/octet-stream` 及 `bundle`、`bin` 或 `bytes` 后缀，由已安装的引擎解码。离线试玩的入口和资源一同计入 L0。普通网站要支持断网重开，游戏需要预先保存该网页构建的入口、程序分块和试玩资源，例如用自己的 Service Worker 预缓存。[被动资源格式表](../../../src/protocol.js)
+文本、配表、音视频、纹理、字体和 glTF 使用各自的受支持 MIME 与后缀。Unity Bundle 和引擎自定义包可用 `application/octet-stream` 及 `bundle`、`bin` 或 `bytes` 后缀，由已安装的引擎解码。离线试玩的入口和资源一同计入 L0。普通网站要支持断网重开，游戏需要预先保存该网页构建的入口、程序分块和试玩资源，例如用自己的 Service Worker 预缓存。[被动资源格式表](../../../packaging/src/protocol.js)
 
 Vite 保留程序构建的完整模块图、动态入口、CSS、资源 URL 和相应旧分块。资产制作器可按目录规则生成明确条目，或直接导入引擎导出的 ID、文件与依赖。图集、glTF 等含相对引用的格式由引擎解析器映射到同一会话的 ID。Unity 在 Editor 构建前安排公共 Bundle、图集和 Shader 变体，按实际 BuildTarget 导出成品与直接依赖。循环须在导出时作为整体打包或报告具体依赖链。文件大小按目标设备的内存、改动频率和可流式加载能力确定。
 
