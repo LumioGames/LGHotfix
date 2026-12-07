@@ -4,8 +4,9 @@ import { withWebExample } from './build-web.mjs';
 
 const shutdown = new AbortController();
 const stop = () => shutdown.abort();
-process.once('SIGINT', stop);
-process.once('SIGTERM', stop);
+// npm 转发的第二个退出信号也需等到临时制品清理完毕。
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
 try {
   await withWebExample(async ({ pack, buildProgram, publish, serve }) => {
     const bundled = await pack('A1', 1, 1, '1.0.0');
