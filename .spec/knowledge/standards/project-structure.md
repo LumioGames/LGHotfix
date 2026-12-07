@@ -11,7 +11,8 @@ metadata:
 | 要找的内容 | 工程内的位置 |
 | --- | --- |
 | npm 包入口与公共类型 | [包定义](../../../package.json)、[统一入口](../../../src/index.js)、[公共类型](../../../types.d.ts) |
-| 资源清单、会话、下载与缓存生命周期 | [协议](../../../src/protocol.js)、[资源运行时](../../../src/assets.js)、[缓存生命周期](../../../src/cache-lifecycle.js) |
+| 首发分包热更 | TS 源目录 `engine/hotfix/`，随包 ESM 和声明 `src/hotfix/`，构建配置 `tsconfig.hotfix.json` |
+| 整版资源清单、会话、下载与缓存生命周期 | [协议](../../../src/protocol.js)、[资源运行时](../../../src/assets.js)、[缓存生命周期](../../../src/cache-lifecycle.js) |
 | 平台能力和宿主实现 | [程序更新](../../../src/program.js)、[网页](../../../src/browser.js)、[小游戏](../../../src/mini.js) |
 | 发布端签名、双区发布及回滚 | [命令行入口](../../../bin/game-update.js)、[发布模块](../../../src/publish/) |
 | 验证 | [自动测试](../../../test/)、[真实浏览器用例](../../../test-browser/verify.mjs)、[双源发布演示](../../../examples/verify.mjs) |

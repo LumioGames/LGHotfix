@@ -2,11 +2,61 @@
 
 `@lumiogames/update-kit` 为游戏引擎提供资源读取和程序换版两个接口。资源会话按稳定 ID 读取已校验的字节。程序换版交给浏览器导航、小游戏的 UpdateManager，或 Steam 等发行平台。渲染引擎、平台 SDK、游戏存档和云厂商都可由使用方选择。
 
-项目资料见[知识导航](.spec/knowledge/README.md)。这里可以找到[架构](.spec/knowledge/features/architecture.md)、[渠道调研](.spec/knowledge/features/platforms.md)、[双区部署](.spec/knowledge/standards/deployment.md)和[完整实施方案](.spec/plans/2026-12-06-update-kit.md)。命令行为 `game-update`。
+项目资料见[知识导航](.spec/knowledge/README.md)。首次正式发行使用[启动定版与分包热更架构](.spec/knowledge/features/rhi-vfs-hotfix.md)。其他资料包括[整版资源模块](.spec/knowledge/features/architecture.md)、[渠道调研](.spec/knowledge/features/platforms.md)、[双区部署](.spec/knowledge/standards/deployment.md)和[完整实施方案](.spec/plans/2026-12-06-update-kit.md)。命令行为 `game-update`。
+
+## 自研 Web 的启动和局内分包
+
+首次发行的制作配置和命令见[发布指南](.spec/knowledge/standards/deployment.md)。将 `client-bundle/` 放在当前网页构建的只读目录；公钥、程序兼容版本、资源基址与 ABI 随启动壳发布。示例的 `ui` 和 `engine` 代表接入游戏的加载界面与引擎。
+
+```js
+import { createHotfixClient } from '@lumiogames/update-kit/hotfix';
+import { createWebHotfixHost } from '@lumiogames/update-kit/hotfix/browser';
+import { bundledObjectPath } from '@lumiogames/update-kit/hotfix/protocol';
+import { createWebCrypto } from '@lumiogames/update-kit/protocol';
+
+const packageRoot = new URL('/game/builds/web-105/client-bundle/', location.origin);
+async function packaged(path) {
+  const response = await fetch(new URL(path, packageRoot), { redirect: 'error' });
+  if (!response.ok) throw new Error('首包读取失败 ' + response.status);
+  return response;
+}
+
+const client = createHotfixClient({
+  scope: { app: 'market', target: 'web', channel: 'live', abi: 1 },
+  programVersion: '1.0.0',
+  crypto: createWebCrypto(trustedPublicKeys),
+  host: createWebHotfixHost({ baseUrl: assetOrigin, databaseName: 'market-hotfix' }),
+  bundled: {
+    envelope: await (await packaged('version.json')).text(),
+    manifestBytes: new Uint8Array(await (await packaged('bundled-catalog.json')).arrayBuffer()),
+    async read(asset) {
+      return new Uint8Array(await (await packaged(bundledObjectPath(asset))).arrayBuffer());
+    },
+  },
+});
+
+async function enter() {
+  try {
+    const result = await client.start({ onProgress: p => ui.progress(p.loadedBytes, p.totalBytes) });
+    if (result.status === 'force-program-update') {
+      ui.programUpdateRequired(result.minProgramVersion);
+      return;
+    }
+    const session = result.session;
+    await engine.enter(session);
+    void session.prefetch().catch(error => engine.report(error));
+  } catch (error) {
+    ui.showRetry(error, enter);
+  }
+}
+await enter();
+```
+
+游戏可以在切场时等待 `session.ensureGroup('chapter-2', options)`，也可以用 `session.resolve('chapter-2/boss', options)` 获取单项及其依赖。传入本界面的 AbortSignal 可撤销这次等待。先释放游戏持有的资源句柄，再 `await session.close()`。Web 的业务模块及动态导入随 Vite 同源构建发行，正常打开或刷新网页后加载新代码。小游戏和 Unity 的接入边界与实机验收见[宿主设计](.spec/knowledge/features/rhi-vfs-hotfix.md)。
 
 ## 本地验收
 
-从本目录运行，发布工具使用 Node 22.13 及以上。源码包包含依赖锁。安装包可直接通过 `npm install ./lumiogames-update-kit-0.1.0.tgz` 加入另一项目。
+从本目录运行。发布工具使用 Node 22.13 及以上。新的 TS 热更内核用 `npm run build` 生成浏览器可加载的 ESM 与类型声明。源码包包含依赖锁。安装包可直接通过 `npm install ./lumiogames-update-kit-0.1.0.tgz` 加入另一项目。
 
 ```sh
 npm ci
@@ -16,7 +66,7 @@ node examples/verify.mjs
 
 最后一条命令会在临时目录生成密钥、制作两个版本并启动两个回环 HTTP 源。它检查 PNG、WAV、字幕、字模的增量下载，演示断网、损坏文件、恢复和签名回滚，结束时清理示例数据。真实浏览器验收另用 `npm run test:browser`，可将 `UPDATE_KIT_CHROME` 指向已安装的 Chrome 可执行文件，或使用 Playwright 对应的 Chromium。
 
-## 接进一个网页引擎
+## 整版资源模块的既有接入示例
 
 首发程序附带一份 `catalog.json`、它对应的基础资源、允许的下载地址和可信公钥。以下示例中的 `buildId`、`assetOrigin`、`keys`、`bundled` 以及基础资源读取函数均由所在游戏提供。构建号可以直接用生成该构建时的版本标识。
 
