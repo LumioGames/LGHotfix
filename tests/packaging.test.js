@@ -24,15 +24,20 @@ test('单独复制 packaging 后可离线打包，制品包含公开入口和接
   assert.equal((await stat(join(standalone, archive.filename))).size, archive.size);
   const files = new Set(archive.files.map(file => file.path));
   const pkg = JSON.parse(await readFile(join(standalone, 'package.json'), 'utf8'));
+  assert.equal(pkg.license, 'Apache-2.0');
+  assert.deepEqual(
+    await readFile(join(standalone, 'LICENSE')),
+    await readFile(new URL('../LICENSE', import.meta.url)),
+  );
 
   const allowedTopLevel = new Set([
-    'package.json', 'README.md', 'INSTALL.md', 'AGENTS.md', 'docs', 'bin', 'engine',
+    'package.json', 'LICENSE', 'README.md', 'INSTALL.md', 'AGENTS.md', 'docs', 'bin', 'engine',
     'src', 'types', 'types.d.ts', 'tsconfig.hotfix.json',
   ]);
   for (const file of files) {
     assert.ok(allowedTopLevel.has(file.split('/')[0]), '制品包含额外文件 ' + file);
   }
-  for (const file of ['README.md', 'INSTALL.md', 'AGENTS.md', 'docs/web.md',
+  for (const file of ['LICENSE', 'README.md', 'INSTALL.md', 'AGENTS.md', 'docs/web.md',
     'docs/whole-release.md', 'docs/deployment.md', 'engine/hotfix/client.ts', 'tsconfig.hotfix.json']) {
     assert.ok(files.has(file), '制品缺少 ' + file);
   }

@@ -17,3 +17,7 @@
 | 需要实现宿主桥接 | 以随包的 [HotfixHost 契约](src/hotfix/contract.d.ts) 对接存储、传输和资源读取 |
 
 表中 `/` 开头的入口均以 `@lumiogames/update-kit` 为前缀。分包版当前交付 Web IndexedDB，小游戏新版沙盒、Web OPFS 和 Unity/PuerTS 原生桥处于后续实现阶段。
+
+## 许可证
+
+版权所有 © 2026 LumioGames。插件采用 Apache-2.0。[许可证全文](LICENSE)
