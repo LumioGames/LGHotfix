@@ -16,6 +16,7 @@ metadata:
 | [五端签名业务包](features/unified-business.md) | 五端签名业务包的编译、受限解释器、配置合并与启动恢复，设计或接入业务更新时查 |
 | [启动与分包热更](features/rhi-vfs-hotfix.md) | 启动定版、签名分包、局内下载及 Web、小游戏和 Unity 的宿主边界，设计或接入热更时查 |
 | [整版资源模块](features/architecture.md) | 协议、资源会话和缓存生命周期，设计更新流程或接入新引擎时查 |
+| [解释器与发行边界](features/business-research.md) | 游戏热更解释器、Capacitor 根切换与渠道规则对照，选择执行方案或准备送审时查 |
 | [平台调研](features/platforms.md) | 各发行渠道的更新发现、生效时机、官方资料与真机验收条件，接入宿主时查 |
 | [双区部署](standards/deployment.md) | 双区源站、CDN 和网页入口的部署约束，发布或恢复服务时查 |
 | [游戏接入案例](features/update-kit.md) | 老八煎饼摊的资源清点、实测数据与接入方案，给游戏对接插件时查 |
