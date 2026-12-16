@@ -1,10 +1,11 @@
 import { assetBaseUrl } from './asset-base.js';
 import { acquireRuntimeLock, storedHead } from './cache-lifecycle.js';
+import { safeName } from './format.js';
 import { currentPath, objectPath, scopePath } from './protocol.js';
 
 let temporaryFile = 0;
 
-function errorText(value) {
+export function errorText(value) {
   return value?.errMsg || value?.message || String(value);
 }
 
@@ -14,10 +15,14 @@ function invoke(host, method, options) {
   });
 }
 
-function asBytes(value) {
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+export function asBytes(value) {
+  if (Object.prototype.toString.call(value) === '[object ArrayBuffer]') return new Uint8Array(value);
   if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   throw new Error('宿主未返回二进制字节');
+}
+
+export async function readMiniFile(fs, filePath) {
+  return asBytes((await invoke(fs, 'readFile', { filePath })).data);
 }
 
 export function createMiniTransport(api, baseUrl) {
@@ -51,7 +56,7 @@ export function createMiniTransport(api, baseUrl) {
   };
 }
 
-function checkedScopeKey(key) {
+export function checkedScopeKey(key) {
   if (typeof key !== 'string') throw new TypeError('发行范围必须是字符串');
   const [app, target, channel, abi] = key.split('/');
   if (scopePath({ app, target, channel, abi: Number(abi) }) !== key) throw new Error('本地缓存范围不合法');
@@ -74,6 +79,14 @@ function sameBytes(left, right) {
 }
 
 export function createMiniStore(api, { singleRuntime = false } = {}) {
+  return fileStore(api, singleRuntime, false);
+}
+
+export function createMiniBusinessStore(api) {
+  return fileStore(api, false, true);
+}
+
+function fileStore(api, singleRuntime, business) {
   const root = api?.env?.USER_DATA_PATH;
   const fs = api?.getFileSystemManager?.();
   const required = ['readFile', 'writeFile', 'mkdir', 'rename', 'unlink'];
@@ -84,7 +97,7 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
   const canMaintain = singleRuntime === true && typeof fs.readdir === 'function' &&
     typeof fs.stat === 'function' && typeof api.removeStorageSync === 'function';
   // 独占维护的命名空间不能与旧版插件或没有锁的宿主共享文件。
-  const namespace = canMaintain ? 'update-kit/managed-v1' : 'update-kit/v1';
+  const namespace = business ? 'update-kit/business-v2' : canMaintain ? 'update-kit/managed-v1' : 'update-kit/v1';
   const directory = root.replace(/\/+$/, '') + '/' + namespace;
   const headKey = (scope) => namespace + '/' + checkedScopeKey(scope) + '/head';
   const absent = Symbol('missing storage key');
@@ -96,8 +109,17 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
     const present = typeof api.getStorageInfoSync === 'function' && api.getStorageInfoSync().keys.includes(key);
     return present ? value : absent;
   }
+  function revisionPath(base, revision) {
+    if (!business) return base + '.' + revision + '.blob';
+    // 微信原生音频等解码器用实际文件后缀判断格式，修复副本仍保留规范后缀。
+    const dot = base.lastIndexOf('.');
+    return base.slice(0, dot) + '.' + revision + base.slice(dot);
+  }
   function blobLocation(scope, hash) {
-    const relative = checkedScopeKey(scope) + '/' + objectPath(hash);
+    // 业务文件由 format 2 协议给出规范相对路径，旧版仍只接收摘要。
+    const path = business ? hash : objectPath(hash);
+    if (business && !path.split('/').every(safeName)) throw new Error('小游戏缓存路径不合法');
+    const relative = checkedScopeKey(scope) + '/' + path;
     const base = directory + '/' + relative;
     const key = namespace + '/' + relative;
     const revision = storedValue(key);
@@ -105,7 +127,7 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
     if (typeof revision !== 'string' || !/^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.test(revision)) {
       return { base, key, filePath: null };
     }
-    return { base, key, filePath: base + '.' + revision + '.blob' };
+    return { base, key, filePath: revisionPath(base, revision) };
   }
   function readHead(key) {
     const value = storedValue(key);
@@ -113,7 +135,7 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
   }
   async function readBlob(filePath) {
     try {
-      return asBytes((await invoke(fs, 'readFile', { filePath })).data);
+      return await readMiniFile(fs, filePath);
     } catch (error) {
       if (isMissing(error)) return null;
       throw new Error('读取小游戏缓存失败 ' + errorText(error));
@@ -179,6 +201,18 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
     return counts;
   }
   return {
+    ...(business ? {
+      async acquireBoot(scope) {
+        const release = await acquireRuntimeLock(directory + '/' + checkedScopeKey(scope), 'exclusive');
+        if (!release) throw new Error('Hotfix boot busy');
+        return release;
+      },
+      blobPath(scope, path) { return blobLocation(scope, path).filePath; },
+      async deleteBlob(scope, path) {
+        const { filePath } = blobLocation(scope, path);
+        if (filePath !== null) await discard(filePath);
+      },
+    } : {}),
     maintenance: canMaintain ? {
       acquire: (scope, mode) => acquireRuntimeLock(directory + '/' + checkedScopeKey(scope), mode),
       sweep,
@@ -210,6 +244,10 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
       const data = Uint8Array.from(bytes).buffer;
       try {
         await invoke(fs, 'writeFile', { filePath: temp, data });
+        if (business) {
+          const staged = await readBlob(temp);
+          if (!staged || !sameBytes(staged, bytes)) throw new Error('小游戏暂存文件与已校验内容不一致');
+        }
         if (filePath !== null) {
           try {
             await invoke(fs, 'rename', { oldPath: temp, newPath: filePath });
@@ -224,7 +262,7 @@ export function createMiniStore(api, { singleRuntime = false } = {}) {
           }
         }
         // 指针损坏或宿主拒绝覆盖旧对象。落完整副本后再原子发布新指针。
-        const repaired = base + '.' + revision + '.blob';
+        const repaired = revisionPath(base, revision);
         await invoke(fs, 'rename', { oldPath: temp, newPath: repaired });
         try {
           api.setStorageSync(key, revision);
