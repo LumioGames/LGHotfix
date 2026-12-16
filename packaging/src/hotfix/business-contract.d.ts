@@ -1,5 +1,5 @@
 import type { Awaitable, Crypto, Scope } from '../../types.js';
-import type { DownloadOptions, HotfixHost, HotfixOptions, HotfixSession } from './contract.js';
+import type { DownloadOptions, HotfixHost, HotfixOptions, HotfixSession, HotfixSignal } from './contract.js';
 export type ConfigMap = Readonly<Record<string, unknown>>;
 export interface VMLimits {
     readonly maxSteps?: number;
@@ -39,7 +39,7 @@ export interface BusinessOptions extends HotfixOptions, DownloadOptions {
     readonly mount?: BusinessMount;
     readonly timeoutMs?: number;
     readonly offline?: boolean;
-    readonly boot: (context: BusinessContext, signal: AbortSignal) => Awaitable<void>;
+    readonly boot: (context: BusinessContext, signal: HotfixSignal) => Awaitable<void>;
 }
 export type BusinessResult = ({
     readonly status: 'ready';

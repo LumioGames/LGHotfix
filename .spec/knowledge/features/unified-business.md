@@ -31,7 +31,7 @@ flowchart LR
 
 ### 公共契约
 
-类型位于 `packaging/engine/hotfix/business-contract.ts`。复用已有 `HotfixOptions`、`HotfixHost`、`HotfixSession`、`Scope`、`Crypto`、`Awaitable`、`DownloadOptions`。运行时方法由对应模块导出。
+不带 DOM 的小游戏通过 HotfixSignal 使用精简的取消接口，有原生 AbortSignal 时保留原生类型。类型位于 `packaging/engine/hotfix/business-contract.ts`。复用已有 `HotfixOptions`、`HotfixHost`、`HotfixSession`、`Scope`、`Crypto`、`Awaitable`、`DownloadOptions`。运行时方法由对应模块导出。
 
 ```ts
 export type ConfigMap = Readonly<Record<string, unknown>>
@@ -65,7 +65,7 @@ export interface BusinessOptions extends HotfixOptions, DownloadOptions {
   readonly mount?: BusinessMount
   readonly timeoutMs?: number
   readonly offline?: boolean
-  readonly boot: (context: BusinessContext, signal: AbortSignal) => Awaitable<void>
+  readonly boot: (context: BusinessContext, signal: HotfixSignal) => Awaitable<void>
 }
 export type BusinessResult =
  | ({ readonly status: 'ready'; readonly recovery?: string } & BusinessContext)

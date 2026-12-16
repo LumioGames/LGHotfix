@@ -36,20 +36,29 @@ export interface DownloadProgress {
   readonly totalBytes: number;
 }
 
+// Keep the native signal type when available. A mini-game need not include lib.dom.
+export type HotfixSignal = typeof globalThis extends { AbortSignal: { prototype: infer S } } ? S : {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  throwIfAborted(): void;
+  addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: 'abort', listener: () => void): void;
+};
+
 export interface DownloadOptions {
-  readonly signal?: AbortSignal;
+  readonly signal?: HotfixSignal;
   readonly onProgress?: (progress: DownloadProgress) => void;
 }
 
 export interface ObjectDownloadOptions {
-  readonly signal?: AbortSignal;
+  readonly signal?: HotfixSignal;
   /** Cumulative bytes for this object, including any verified resume prefix. */
   readonly onProgress?: (loadedBytes: number) => void;
 }
 
 export interface HotfixHost {
-  readVersion(scope: Scope, signal?: AbortSignal): Promise<string>;
-  readManifest(hash: string, size: number, signal?: AbortSignal): Promise<Uint8Array>;
+  readVersion(scope: Scope, signal?: HotfixSignal): Promise<string>;
+  readManifest(hash: string, size: number, signal?: HotfixSignal): Promise<Uint8Array>;
   readHead(scopeKey: string): Promise<string | null>;
   swapHead(scopeKey: string, expected: string | null, next: string): Promise<boolean>;
   readCachedManifest(scopeKey: string, hash: string): Promise<Uint8Array | null>;
