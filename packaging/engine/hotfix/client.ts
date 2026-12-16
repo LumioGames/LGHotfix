@@ -27,7 +27,7 @@ function newer(a: Release, b: Release): Release {
 }
 
 function checkChannel(scope: Scope, approved: boolean) {
-  const selfDistributed = scope.target === 'unity-windows' || scope.target === 'unity-android-direct';
+  const selfDistributed = scope.target === 'unity-windows' || scope.target === 'unity-android-direct' || scope.target === 'pc-direct';
   const delivery = selfDistributed ? 'opt-in' : platformPolicy(scope.target).assets;
   if (delivery === 'platform' || (delivery === 'opt-in' && !approved)) {
     throw new Error('Asset delivery is not authorized for ' + scope.target);
@@ -44,6 +44,7 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
   const scope = Object.freeze({ ...options.scope });
   const key = scopePath(scope);
   const allowScripts = options.allowScripts === true;
+  const allowBytecode = options.allowBytecode === true;
   const approved = options.approvedAssets === true;
   const bundledEnvelope = bundled.envelope;
   const bundledBytes = new Uint8Array(bundled.manifestBytes);
@@ -54,7 +55,7 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
   function openBundle() {
     if (!bundle) bundle = (async () => {
       const release = await parse(bundledEnvelope);
-      const manifest = await verifyManifest(bundledBytes, release.probe, crypto, allowScripts);
+      const manifest = await verifyManifest(bundledBytes, release.probe, crypto, allowScripts, allowBytecode);
       const files = new Map(bundledAssets(manifest).map(a => [a.sha256, a]));
       return { release, manifest, files };
     })().catch(error => { bundle = undefined; throw error; });
@@ -138,7 +139,7 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
   async function cachedManifest(probe: ProbeV2): Promise<ManifestV2 | undefined> {
     const bytes = await host.readCachedManifest(key, probe.manifestSha256);
     if (!bytes) return;
-    try { return await verifyManifest(bytes, probe, crypto, allowScripts); }
+    try { return await verifyManifest(bytes, probe, crypto, allowScripts, allowBytecode); }
     catch { return; } // A corrupt cache entry can be replaced using the signed immutable address.
   }
 
@@ -181,7 +182,7 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
         let toPersist = fromBundle && head !== selected.envelope ? bundledBytes : undefined;
         if (!manifest) {
           toPersist = new Uint8Array(await host.readManifest(probe.manifestSha256, probe.manifestSize, signal));
-          manifest = await verifyManifest(toPersist, probe, crypto, allowScripts);
+          manifest = await verifyManifest(toPersist, probe, crypto, allowScripts, allowBytecode);
         }
         await scheduler.prepare(requiredAssets(manifest), true, { signal, onProgress: flight.report });
         signal.throwIfAborted();

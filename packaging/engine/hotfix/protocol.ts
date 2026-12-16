@@ -3,9 +3,12 @@ import { checkId, checkScope, objectPath, scopePath, validDataExtension, verifyS
 import { safeName } from '../../src/format.js';
 import { utf8Bytes } from '../../src/crypto-utils.js';
 import type { AssetV2, GroupV2, ManifestV2, ProbeV2 } from './contract.js';
+import { decodeUtf8 } from './utf8.js';
 
 export const MAX_PROBE_BYTES = 64 * 1024;
 export const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+export const MAX_BYTECODE_BYTES = 1024 * 1024;
+export const BYTECODE_TARGETS = Object.freeze(['web', 'lumio', 'ios-app-store', 'google-play', 'pc-direct', 'wechat']);
 
 export function versionPath(scope: Scope): string {
   return 'channels/' + scopePath(scope) + '/version.json';
@@ -91,22 +94,26 @@ function groupsOf(value: unknown, requireComplete: boolean): ManifestV2['groups'
 }
 
 function validExtension(kind: string, type: string, ext: string): boolean {
-  return kind === 'data' ? validDataExtension(type, ext) : kind === 'script' && type === 'text/javascript' && ext === 'mjs';
+  if (kind === 'data') return validDataExtension(type, ext);
+  if (kind === 'bytecode') return type === 'application/vnd.lumio.lgbc' && ext === 'lgbc';
+  return kind === 'script' && type === 'text/javascript' && ext === 'mjs';
 }
 
-function validateAsset(value: unknown, groups: ManifestV2['groups'], scriptTarget: boolean): AssetV2 {
+function validateAsset(value: unknown, groups: ManifestV2['groups'], code: 'script' | 'bytecode' | undefined): AssetV2 {
   record(value);
   const { id, group, kind, type, ext, sha256, size, deps } = value;
   if (typeof group !== 'string' || !Object.hasOwn(groups, group)) throw new Error('Unknown asset group ' + String(group));
-  if (kind !== 'data' && kind !== 'script') throw new Error('Invalid asset kind');
-  if (kind === 'script' && !(scriptTarget && group === 'boot' && groups.boot.policy === 'required')) {
-    throw new Error('Script requires an authorized target and required boot group');
+  if (kind !== 'data' && kind !== 'script' && kind !== 'bytecode') throw new Error('Invalid asset kind');
+  if (kind !== 'data' && (kind !== code || group !== 'boot' || groups.boot.policy !== 'required')) {
+    const label = kind === 'script' ? 'Script' : 'Bytecode';
+    throw new Error(label + ' requires an authorized target and required boot group');
   }
   checkId(id, kind === 'script' && typeof id === 'string' && id.endsWith('.mjs'));
   if (typeof type !== 'string' || typeof ext !== 'string' || !validExtension(kind, type, ext)) {
     throw new Error('Invalid asset MIME or extension ' + id);
   }
   integer(size, 'asset size ' + id);
+  if (kind === 'bytecode' && (!size || size > MAX_BYTECODE_BYTES)) throw new Error('Invalid bytecode size ' + id);
   if (typeof sha256 !== 'string') throw new Error('Missing asset SHA-256 ' + id);
   objectPath(sha256);
   if (!Array.isArray(deps) || !deps.every(dep => typeof dep === 'string') || new Set(deps).size !== deps.length) {
@@ -115,21 +122,30 @@ function validateAsset(value: unknown, groups: ManifestV2['groups'], scriptTarge
   return Object.freeze({ id, group, deps: Object.freeze([...deps]), kind, type, ext, size, sha256 });
 }
 
-export function validateManifestV2(value: unknown, scope?: Scope, allowScripts = false): ManifestV2 {
-  return parseManifest(value, scope, allowScripts, false);
+export function validateManifestV2(value: unknown, scope?: Scope, allowScripts = false, allowBytecode = false): ManifestV2 {
+  return parseManifest(value, scope, allowScripts, allowBytecode, false);
 }
 
-function parseManifest(value: unknown, scope: Scope | undefined, allowScripts: boolean, requireComplete: boolean): ManifestV2 {
+function parseManifest(value: unknown, scope: Scope | undefined, allowScripts: boolean, allowBytecode: boolean,
+                       requireComplete: boolean): ManifestV2 {
   record(value);
   const header = identity(value, scope);
   const groups = groupsOf(value.groups, requireComplete);
   if (!Array.isArray(value.assets)) throw new Error('Missing assets');
-  const scripts = allowScripts === true && (header.target === 'unity-windows' || header.target === 'unity-android-direct');
-  const assets = value.assets.map(entry => validateAsset(entry, groups, scripts));
+  // A target authorizes at most one code format, even if both switches are on.
+  let code: 'script' | 'bytecode' | undefined;
+  if (allowScripts === true && (header.target === 'unity-windows' || header.target === 'unity-android-direct')) code = 'script';
+  else if (allowBytecode === true && BYTECODE_TARGETS.includes(header.target)) code = 'bytecode';
+  const assets = value.assets.map(entry => validateAsset(entry, groups, code));
   const ids = new Set<string>();
   const objects = new Map<string, AssetV2>();
   let total = 0;
+  let hasBytecode = false;
   for (const asset of assets) {
+    if (asset.kind === 'bytecode') {
+      if (hasBytecode) throw new Error('Multiple bytecode entries');
+      hasBytecode = true;
+    }
     if (ids.has(asset.id)) throw new Error('Duplicate asset ID ' + asset.id);
     ids.add(asset.id);
     const shared = objects.get(asset.sha256);
@@ -148,13 +164,14 @@ function parseManifest(value: unknown, scope: Scope | undefined, allowScripts: b
   return manifest;
 }
 
-export async function verifyManifest(bytes: Uint8Array, probe: ProbeV2, crypto: Crypto, allowScripts = false): Promise<ManifestV2> {
+export async function verifyManifest(bytes: Uint8Array, probe: ProbeV2, crypto: Crypto, allowScripts = false,
+                                     allowBytecode = false): Promise<ManifestV2> {
   if (bytes.byteLength !== probe.manifestSize || bytes.byteLength > MAX_MANIFEST_BYTES) throw new Error('Manifest size mismatch');
   // A host may hold another view. Hash and decode the same private snapshot.
   const snapshot = new Uint8Array(bytes);
   if (await crypto.digest(snapshot) !== probe.manifestSha256) throw new Error('Manifest SHA-256 mismatch');
-  const wire: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(snapshot));
-  const manifest = parseManifest(wire, probe, allowScripts, true);
+  const wire: unknown = JSON.parse(decodeUtf8(snapshot));
+  const manifest = parseManifest(wire, probe, allowScripts, allowBytecode, true);
   if (manifest.sequence !== probe.sequence || manifest.release !== probe.release) throw new Error('Manifest identity mismatch');
   return manifest;
 }
