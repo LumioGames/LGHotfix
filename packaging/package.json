@@ -1,7 +1,7 @@
 {
   "name": "@lumiogames/update-kit",
-  "version": "0.1.0",
-  "description": "跨引擎游戏资源与宿主程序更新",
+  "version": "0.2.0",
+  "description": "跨平台游戏签名热更新，含业务字节码、资源、配置、通用文件与启动恢复",
   "license": "Apache-2.0",
   "homepage": "https://github.com/LumioGames/LGHotfix#readme",
   "keywords": [
@@ -69,6 +69,26 @@
     "./hotfix/protocol": {
       "types": "./src/hotfix/protocol.d.ts",
       "default": "./src/hotfix/protocol.js"
+    },
+    "./hotfix/business": {
+      "types": "./src/hotfix/business.d.ts",
+      "default": "./src/hotfix/business.js"
+    },
+    "./hotfix/vm": {
+      "types": "./src/hotfix/vm.d.ts",
+      "default": "./src/hotfix/vm.js"
+    },
+    "./hotfix/wechat": {
+      "types": "./types/wechat.d.ts",
+      "default": "./src/wechat.js"
+    },
+    "./hotfix/desktop": {
+      "types": "./types/desktop.d.ts",
+      "default": "./src/desktop.js"
+    },
+    "./hotfix/capacitor": {
+      "types": "./src/hotfix/capacitor.d.ts",
+      "default": "./src/hotfix/capacitor.js"
     }
   },
   "bin": {
@@ -95,9 +115,7 @@
   },
   "dependencies": {
     "@noble/ed25519": "3.2.0",
-    "@noble/hashes": "2.4.0"
-  },
-  "devDependencies": {
+    "@noble/hashes": "2.4.0",
     "typescript": "5.9.3"
   },
   "peerDependencies": {
