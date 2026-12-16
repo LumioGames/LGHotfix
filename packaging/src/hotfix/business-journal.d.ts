@@ -10,7 +10,7 @@ export interface Pending {
 }
 export interface Block {
     release: Release;
-    reason: 'interrupted' | 'failed' | 'timeout';
+    reason: 'interrupted' | 'failed' | 'timeout' | 'unavailable';
 }
 export declare function recoveryMessage(block: Block): string;
 /** Called under acquireBoot. The journal can point at signed releases, never grant trust to one. */

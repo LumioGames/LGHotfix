@@ -3,7 +3,8 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { utf8Bytes } from '../../src/crypto-utils.js';
 import { safeName } from '../../src/format.js';
 import { scopePath } from '../../src/protocol.js';
-import { bundledObjectPath, verifyManifest, verifyProbe } from './protocol.js';
+import { ImageIntegrityFailure } from './business-boot.js';
+import { bundledAssets, bundledObjectPath, requiredAssets, verifyManifest, verifyProbe } from './protocol.js';
 import { uniqueObjects } from './scheduler.js';
 import { decodeUtf8 } from './utf8.js';
 const privateDirectories = ['DATA', 'LIBRARY', 'LIBRARY_NO_CLOUD'];
@@ -34,6 +35,9 @@ function snapshot(shell) {
     if (!files.has('index.html'))
         throw new Error('Capacitor shell requires index.html');
     return { files, fingerprint: bytesToHex(hash.digest()) };
+}
+function sameBytes(bytes, expected) {
+    return bytes.length === expected.length && bytes.every((byte, index) => expected[index] === byte);
 }
 function base64(bytes) {
     let text = '';
@@ -119,13 +123,21 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
             const parent = parentOf(scope);
             const loaded = (await webView.getServerBasePath()).path.replace(/\/$/, '');
             const hash = loaded.slice(-64);
-            const path = parent + '/' + hash;
+            const rescue = loaded.endsWith('/installed/' + hash);
+            const path = parent + (rescue ? '/installed/' : '/') + hash;
             if (!/^[a-f0-9]{64}$/.test(hash) || !loaded.endsWith('/' + path))
                 return null;
+            if (rescue) {
+                const catalog = installed.files.get('client-bundle/bundled-catalog.json');
+                if (!catalog || bytesToHex(sha256(catalog)) !== hash)
+                    return null;
+            }
             return loaded === await nativeRoot(path) ? hash : null;
         },
-        async activate({ session, envelope, manifestBytes, manifestSha256, crypto }) {
-            const parent = parentOf(session.manifest);
+        async activate({ session, envelope, manifestBytes, manifestSha256, crypto, restoreInstalled, signal }) {
+            signal?.throwIfAborted();
+            const rescue = restoreInstalled === true;
+            const parent = parentOf(session.manifest) + (rescue ? '/installed' : '');
             const catalog = new Uint8Array(manifestBytes);
             const probe = await verifyProbe(envelope, session.manifest, crypto);
             if (probe.manifestSha256 !== manifestSha256)
@@ -135,10 +147,16 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
             if (JSON.stringify(manifest) !== JSON.stringify(session.manifest)) {
                 throw new Error('Capacitor session and signed catalog mismatch');
             }
+            if (rescue && (envelope !== decodeUtf8(bundledFile('version.json')) ||
+                !sameBytes(catalog, bundledFile('bundled-catalog.json')))) {
+                throw new Error('Capacitor recovery image does not match the installed bundle');
+            }
             const files = new Map(installed.files);
             files.set('hotfix/version.json', utf8Bytes(envelope));
             files.set('hotfix/bundled-catalog.json', catalog);
-            for (const asset of uniqueObjects(manifest.assets))
+            // A rescue root is immutable even as the session's optional object cache changes.
+            const assets = rescue ? [...requiredAssets(manifest), ...bundledAssets(manifest)] : manifest.assets;
+            for (const asset of uniqueObjects(assets))
                 files.set('hotfix/' + bundledObjectPath(asset), asset);
             const directories = directoryTree(files.keys());
             async function check(root) {
@@ -146,10 +164,11 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
                     const path = dir ? root + '/' + dir.slice(0, -1) : root;
                     const listing = await filesystem.readdir(location(path));
                     if (listing.files.length !== expected.size || listing.files.some(file => expected.get(file.name) !== file.type)) {
-                        throw new Error('Capacitor directory mismatch ' + path);
+                        throw new ImageIntegrityFailure('Capacitor directory mismatch ' + path);
                     }
                 }
                 for (const [name, expected] of files) {
+                    signal?.throwIfAborted();
                     const { data } = await filesystem.readFile(location(root + '/' + name));
                     if (typeof data !== 'string')
                         throw new Error('Expected native base64 file data');
@@ -158,17 +177,17 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
                     for (let i = 0; i < bytes.length; i++)
                         bytes[i] = binary.charCodeAt(i);
                     const matches = expected instanceof Uint8Array
-                        ? bytes.length === expected.length && bytes.every((byte, index) => expected[index] === byte)
+                        ? sameBytes(bytes, expected)
                         : bytes.length === expected.size && await crypto.digest(bytes) === expected.sha256;
                     if (!matches)
-                        throw new Error('Capacitor image integrity mismatch ' + name);
+                        throw new ImageIntegrityFailure('Capacitor image integrity mismatch ' + name);
                 }
             }
             const root = parent + '/' + manifestSha256;
             await ensureParent(parent);
             const existing = (await filesystem.readdir(location(parent))).files.find(entry => entry.name === manifestSha256);
             if (existing && existing.type !== 'directory')
-                throw new Error('Invalid Capacitor image directory');
+                throw new ImageIntegrityFailure('Invalid Capacitor image directory');
             if (!existing) {
                 const stage = parent + '/stage-' + bytesToHex(globalThis.crypto.getRandomValues(new Uint8Array(16)));
                 await filesystem.mkdir({ ...location(stage), recursive: false });
@@ -178,11 +197,12 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
                             await filesystem.mkdir({ ...location(stage + '/' + dir.slice(0, -1)), recursive: false });
                     }
                     for (const [name, source] of files) {
+                        signal?.throwIfAborted();
                         const path = location(stage + '/' + name);
                         if (source instanceof Uint8Array)
                             await filesystem.writeFile({ ...path, data: base64(source) });
                         else {
-                            const handle = await session.resolve(source.id);
+                            const handle = await session.resolve(source.id, { signal });
                             try {
                                 await filesystem.writeFile({ ...path, data: base64(await handle.readBytes()) });
                             }
@@ -192,6 +212,7 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
                         }
                     }
                     await check(stage);
+                    signal?.throwIfAborted();
                     await filesystem.rename({ directory, toDirectory: directory, from: stage, to: root });
                 }
                 catch (error) {
@@ -208,6 +229,7 @@ export function createCapacitorMount({ platform, filesystem, webView, directory,
             }
             const path = await nativeRoot(root);
             await check(root);
+            signal?.throwIfAborted();
             await webView.setServerBasePath({ path });
         },
     };

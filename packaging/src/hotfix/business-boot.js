@@ -8,6 +8,8 @@ export class ResourceFailure extends Error {
         this.cause = cause;
     }
 }
+export class ImageIntegrityFailure extends Error {
+}
 export class BootTimeout extends Error {
     constructor() { super('Business first frame timeout'); }
 }

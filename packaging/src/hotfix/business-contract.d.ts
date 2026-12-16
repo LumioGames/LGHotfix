@@ -16,6 +16,9 @@ export interface BusinessHost extends HotfixHost {
     acquireBoot(scopeKey: string): Promise<() => Awaitable<void>>;
 }
 export interface BusinessImage {
+    /** Only the installed, signed bundle can omit remote-only objects during offline recovery. */
+    readonly restoreInstalled?: boolean;
+    readonly signal?: HotfixSignal;
     readonly session: HotfixSession;
     readonly envelope: string;
     readonly manifestBytes: Uint8Array;
