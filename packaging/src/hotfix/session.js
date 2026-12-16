@@ -84,7 +84,7 @@ export function createSession(manifest, scheduler, access, release) {
             if (!asset)
                 throw new Error('Unknown asset ' + id);
             await scheduler.prepare(assetClosure(manifest, [id]), true, options);
-            const uri = asset.kind === 'script' ? undefined : await access.uri(asset);
+            const uri = asset.kind === 'data' ? await access.uri(asset) : undefined;
             options?.signal?.throwIfAborted();
             return resolvedAsset(asset, uri, access, lifetime);
         }),

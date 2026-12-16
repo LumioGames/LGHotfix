@@ -18,7 +18,7 @@ export interface GroupV2 {
 export interface AssetV2 extends Asset {
     readonly group: string;
     readonly deps: readonly string[];
-    readonly kind: 'data' | 'script';
+    readonly kind: 'data' | 'script' | 'bytecode';
     readonly ext: string;
 }
 export interface ManifestV2 extends ReleaseIdentity {
@@ -69,6 +69,7 @@ export interface HotfixOptions {
     readonly crypto: Crypto;
     readonly approvedAssets?: boolean;
     readonly allowScripts?: boolean;
+    readonly allowBytecode?: boolean;
 }
 export interface ResolvedAsset {
     readonly asset: AssetV2;
