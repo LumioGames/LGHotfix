@@ -1,10 +1,11 @@
+import { createController } from './cancellation.js';
 import type { AssetV2, DownloadOptions, ObjectDownloadOptions } from './contract.js';
 
 type Watch<P> = { signal?: AbortSignal; onProgress?: (progress: P) => void };
 
 /** One producer can have several independent callers, including callers joining mid-transfer. */
 export class SharedOperation<T, P> {
-  readonly controller = new AbortController();
+  readonly controller = createController();
   readonly done: Promise<void>;
   private finish!: () => void;
   private listeners = new Set<{ report(value: P): void; settle(result: () => T): void }>();
@@ -129,7 +130,8 @@ export class ObjectScheduler {
       }, () => {
         this.jobs.delete(asset.sha256);
         this.running--;
-        queueMicrotask(() => this.pump());
+        if (typeof queueMicrotask === 'function') queueMicrotask(() => this.pump());
+        else void Promise.resolve().then(() => this.pump());
       });
     }
   }
@@ -164,7 +166,7 @@ export class ObjectScheduler {
     const objects = uniqueObjects(assets);
     const totalBytes = objects.reduce((sum, a) => sum + a.size, 0);
     let loadedBytes = 0;
-    const cancel = new AbortController();
+    const cancel = createController();
     const abort = () => cancel.abort(options.signal?.reason);
     options.signal?.throwIfAborted();
     options.signal?.addEventListener('abort', abort, { once: true });

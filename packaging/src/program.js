@@ -1,7 +1,7 @@
 const managerTargets = new Set(['wechat', 'wechat-miniprogram', 'douyin', 'bili-mini', 'taptap']);
 const managedTargetsWithOptionalAssets = new Set([
   'lumio', 'bili-toy', 'heybox', 'crazygames', 'newgrounds', 'itch', 'itch-io', 'itchio',
-  'ios-app-store', 'google-play',
+  'ios-app-store', 'google-play', 'pc-direct',
 ]);
 const nativeControllers = new WeakMap();
 

@@ -1,10 +1,12 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { assetBaseUrl } from '../../src/asset-base.js';
-import { acquireWebLock } from '../../src/cache-lifecycle.js';
+import { acquireRuntimeLock, acquireWebLock } from '../../src/cache-lifecycle.js';
 import { objectPath } from '../../src/protocol.js';
-import { manifestPath, MAX_MANIFEST_BYTES, MAX_PROBE_BYTES, versionPath } from './protocol.js';
-import type { AssetV2, HotfixHost, ObjectDownloadOptions } from './contract.js';
+import { bundledObjectPath, manifestPath, MAX_MANIFEST_BYTES, MAX_PROBE_BYTES, versionPath } from './protocol.js';
+import { decodeUtf8 } from './utf8.js';
+import type { AssetV2, HotfixHost, HotfixOptions, ObjectDownloadOptions } from './contract.js';
+import type { BusinessHost } from './business-contract.js';
 import { InvalidBytes, openHotfixStore, WriterSuperseded } from './browser-store.js';
 import type { HotfixStore, Stage } from './browser-store.js';
 
@@ -150,23 +152,63 @@ async function download(store: HotfixStore, key: [string, string], asset: AssetV
   }
 }
 
-export function createWebHotfixHost({ baseUrl, databaseName = 'game-update-kit-hotfix', fetch: fetchImpl = globalThis.fetch }: WebHotfixOptions): HotfixHost {
+export function createWebHotfixHost(options: WebHotfixOptions): HotfixHost {
+  return browserHost(options, false);
+}
+
+export interface WebBusinessOptions extends WebHotfixOptions {
+  /** Only for a shell that guarantees no other JS context can start this scope. */
+  readonly singleRuntime?: boolean;
+}
+
+/** A business journal must never overwrite an ordinary signed resource head. */
+export function createWebBusinessHost(options: WebBusinessOptions): BusinessHost {
+  return browserHost(options, true);
+}
+
+/** Read the immutable client-bundle that belongs to this installed shell. */
+export async function readWebBundle(directory = './client-bundle/', fetchImpl = globalThis.fetch): Promise<HotfixOptions['bundled']> {
+  const page = new URL(globalThis.location.href);
+  const root = new URL(directory, page);
+  if (root.protocol !== page.protocol || root.host !== page.host || !root.host || root.username || root.password ||
+      root.hash || root.search || !['http:', 'https:', 'capacitor:'].includes(root.protocol)) {
+    throw new Error('Expected a same-origin client bundle directory');
+  }
+  if (!root.pathname.endsWith('/')) root.pathname += '/';
+  const read = async (path: string, limit: number) => metadata(
+    await fetchImpl(new URL(path, root).href, { cache: 'no-store', redirect: 'error', credentials: 'same-origin' }), limit);
+  const [probe, manifestBytes] = await Promise.all([
+    read('version.json', MAX_PROBE_BYTES), read('bundled-catalog.json', MAX_MANIFEST_BYTES),
+  ]);
+  return { envelope: decodeUtf8(probe), manifestBytes, read: asset => read(bundledObjectPath(asset), asset.size) };
+}
+
+function browserHost({ baseUrl, databaseName = 'game-update-kit-hotfix', fetch: fetchImpl = globalThis.fetch,
+  singleRuntime }: WebBusinessOptions, business: boolean): BusinessHost {
   const base = assetBaseUrl(baseUrl);
   if (typeof fetchImpl !== 'function') throw new Error('Hotfix host requires fetch');
   let locks: LockManager | undefined;
   try { locks = globalThis.navigator?.locks; } catch { /* Restricted frame. */ }
   if (typeof locks?.request !== 'function') locks = undefined;
   // Uncoordinated frames cannot participate in a locked database's safe point.
-  const name = JSON.stringify(['game-update-kit/hotfix/2', databaseName, locks ? 'locked' : 'isolated']);
+  const name = JSON.stringify([business ? 'game-update-kit/business/1' : 'game-update-kit/hotfix/2', databaseName, locks ? 'locked' : 'isolated']);
   const store = openHotfixStore(name);
   function request(path: string, cache: RequestCache, signal?: AbortSignal, headers?: Headers) {
     return fetchImpl(base + path, { method: 'GET', cache, redirect: 'error', credentials: 'omit', signal, headers });
   }
   const manager = locks;
   return {
+    async acquireBoot(scope) {
+      if (!business) throw new Error('Business boot requires createWebBusinessHost');
+      const key = JSON.stringify([name, 'boot', scope]);
+      if (!manager && singleRuntime !== true) throw new Error('Web Locks unavailable for multi-context business boot');
+      const release = manager ? await acquireWebLock(manager, key, 'exclusive') : await acquireRuntimeLock(key, 'exclusive');
+      if (!release) throw new Error('Business boot busy');
+      return release;
+    },
     async readVersion(scope, signal) {
       const bytes = await metadata(await request(versionPath(scope), 'no-cache', signal), MAX_PROBE_BYTES, signal);
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return decodeUtf8(bytes);
     },
     async readManifest(hash, size, signal) {
       if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_MANIFEST_BYTES) throw new Error('Invalid manifest size');

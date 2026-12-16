@@ -1,6 +1,7 @@
+import { createController } from './cancellation.js';
 /** One producer can have several independent callers, including callers joining mid-transfer. */
 export class SharedOperation {
-    controller = new AbortController();
+    controller = createController();
     done;
     finish;
     listeners = new Set();
@@ -138,7 +139,10 @@ export class ObjectScheduler {
             }, () => {
                 this.jobs.delete(asset.sha256);
                 this.running--;
-                queueMicrotask(() => this.pump());
+                if (typeof queueMicrotask === 'function')
+                    queueMicrotask(() => this.pump());
+                else
+                    void Promise.resolve().then(() => this.pump());
             });
         }
     }
@@ -173,7 +177,7 @@ export class ObjectScheduler {
         const objects = uniqueObjects(assets);
         const totalBytes = objects.reduce((sum, a) => sum + a.size, 0);
         let loadedBytes = 0;
-        const cancel = new AbortController();
+        const cancel = createController();
         const abort = () => cancel.abort(options.signal?.reason);
         options.signal?.throwIfAborted();
         options.signal?.addEventListener('abort', abort, { once: true });

@@ -39,7 +39,7 @@ export interface VMLimits { readonly maxSteps?: number; readonly maxCommands?: n
 export interface BusinessFrame { readonly result: number; readonly commands: Float64Array }
 export interface BusinessVM { frame(input: Readonly<Record<string, number>>): BusinessFrame }
 export interface BusinessHost extends HotfixHost {
-  acquireBoot?(scopeKey: string): Promise<() => Awaitable<void>>
+  acquireBoot(scopeKey: string): Promise<() => Awaitable<void>>
 }
 export interface BusinessImage {
   readonly session: HotfixSession
@@ -79,7 +79,7 @@ export type BusinessResult =
 
 ### 启动状态机
 
-1. 业务宿主使用独立的存储空间，与原 format 2 head 不混用。读取前获取独占启动锁。Web 用 Web Locks 及 IndexedDB CAS，微信用主 JS 上下文锁，桌面用进程锁。CAS 更新单份启动记录，保存上一次健康签名信封、候选及其阶段、熔断序号对应的已验签信封。所有信封在使用时重验，锁只覆盖准备和启动确认。
+1. 业务宿主使用独立的存储空间，与原 format 2 head 不混用。读取前获取独占启动锁。Web 的 createWebBusinessHost 用 Web Locks 及 IndexedDB CAS（仅单一运行时的原生壳可显式使用 singleRuntime），微信用主 JS 上下文锁，桌面用进程锁。CAS 更新单份启动记录，保存上一次健康签名信封、候选及其阶段、熔断序号对应的已验签信封。所有信封在使用时重验，锁只覆盖准备和启动确认。
 2. 验证母包和兼容性。候选准备复用 createHotfixClient 的启动闭包、缓存与会话。仅向准备器暴露选定的已签名头，在内存捕获候选交换，禁止在确认前推进好版。签名无效、同序冲突等输入错误必须可见。显式 offline 或恢复时不向远端询问版本。最低母包版本不满足交回 force-program-update。
 3. 先持久化待确认记录，再运行有副作用的根切换或游戏启动。移动端未处于目标根时记录换根中，activate 物化签名镜像并用 setServerBasePath 触发导航，返回 reloading。新页面 current 返回目标摘要时只续接一次，写入运行中再执行。冷启动总从安装入口进入，不持久化待确认路径。若上次仍在运行中，或换根未进入目标，视为中断。避免每次启动都挂起同一已知好版或回滚根。
 4. 从会话读取并复核入口字节、配置和业务约束，调用 boot。壳在实际运行 VM、完成最小首帧后才履约。通过后以 CAS 确认好版。异常、超时或未确认退出隔离失败版，重新验证并启动旧好版（首个候选使用已内置基础版），保留错误来源。仅高序号新版可越过熔断，远端回滚也必须重新签发。相同序号的签名内容冲突不能被熔断掩盖。出现新的安装版时以有效母包下限为准，不以损坏的记录建立信任。

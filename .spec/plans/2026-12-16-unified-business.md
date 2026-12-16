@@ -88,7 +88,7 @@ TypeScript 内核在 packaging/engine/hotfix/，同名 js 与 d.ts 由 tsc 生�
 
 ### Task 7（wave 3，集成与验证）
 
-**Files** 主工作区管理 package*.json、packaging/package.json、packaging/src/hotfix/ 构建结果、tests/business-e2e.test.js、tests/support/business*.js、tests/browser/business.mjs、tests/packaging.test.js、examples/business/ 与必要的共享宿主适配，公开入口、版本与声明。
+**Files** 主工作区管理 package*.json、packaging/package.json、packaging/src/hotfix/ 构建结果、tests/business-e2e.test.js、tests/support/business*.js、tests/browser/business.mjs、tests/packaging.test.js、examples/business/、tests/business-web.test.js、packaging/engine/hotfix/{browser,cancellation,scheduler,client,business-contract}.ts、packaging/src/{program.js,cache-lifecycle.d.ts} 等共享宿主适配，公开入口、版本与声明。
 
 **共享写入物** 主工作区独占。全量构建、生成、浏览器端口与验收日志使用仓库内目录。
 

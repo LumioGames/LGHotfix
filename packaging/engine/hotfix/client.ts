@@ -27,7 +27,7 @@ function newer(a: Release, b: Release): Release {
 }
 
 function checkChannel(scope: Scope, approved: boolean) {
-  const selfDistributed = scope.target === 'unity-windows' || scope.target === 'unity-android-direct' || scope.target === 'pc-direct';
+  const selfDistributed = scope.target === 'unity-windows' || scope.target === 'unity-android-direct';
   const delivery = selfDistributed ? 'opt-in' : platformPolicy(scope.target).assets;
   if (delivery === 'platform' || (delivery === 'opt-in' && !approved)) {
     throw new Error('Asset delivery is not authorized for ' + scope.target);

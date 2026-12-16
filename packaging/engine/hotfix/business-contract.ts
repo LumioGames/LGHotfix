@@ -18,7 +18,7 @@ export interface BusinessVM {
 }
 
 export interface BusinessHost extends HotfixHost {
-  acquireBoot?(scopeKey: string): Promise<() => Awaitable<void>>;
+  acquireBoot(scopeKey: string): Promise<() => Awaitable<void>>;
 }
 
 export interface BusinessImage {
