@@ -38,11 +38,12 @@ test('单独复制 packaging 后可离线打包，制品包含公开入口和接
     assert.ok(allowedTopLevel.has(file.split('/')[0]), '制品包含额外文件 ' + file);
   }
   for (const file of ['LICENSE', 'README.md', 'INSTALL.md', 'AGENTS.md', 'docs/web.md',
-    'docs/whole-release.md', 'docs/deployment.md', 'engine/hotfix/client.ts', 'tsconfig.hotfix.json']) {
+    'docs/whole-release.md', 'docs/deployment.md', 'docs/business.md', 'docs/laoba-migration.md', 'engine/hotfix/client.ts', 'tsconfig.hotfix.json']) {
     assert.ok(files.has(file), '制品缺少 ' + file);
   }
   for (const name of ['.', './assets', './browser', './mini', './program', './protocol',
-    './portable-crypto', './hotfix', './hotfix/browser', './hotfix/protocol']) {
+    './portable-crypto', './hotfix', './hotfix/browser', './hotfix/protocol', './hotfix/business', './hotfix/vm',
+    './hotfix/desktop', './hotfix/wechat', './hotfix/capacitor']) {
     const entry = pkg.exports[name];
     assert.ok(entry, '缺少公开导入路径 ' + name);
     assert.ok(files.has(entry.default.slice(2)), '制品缺少运行时入口 ' + name);
