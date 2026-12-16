@@ -8,6 +8,8 @@ metadata:
 
 # 工程结构
 
+[五端业务包](../features/unified-business.md)复用 format 2。`packaging/engine/hotfix/` 包含业务启动、配表、VM 与 Capacitor 根切换。`packaging/src/publish/` 只在发布机编译和签发。微信、桌面入口位于 `packaging/src/`，同一套示例与隔离宿主放在 `examples/business/` 和 `tests/support/`。
+
 安装游戏插件只需 `packaging/`。目录内的包清单声明公开导入、命令行和随包文件，编译好的 ESM、类型声明和游戏接入文档可以直接制作为 npm 包。[包清单](../../../packaging/package.json) · [安装说明](../../../packaging/INSTALL.md)
 
 ## 插件内的模块

@@ -8,6 +8,8 @@ metadata:
 
 # 老八煎饼摊的资源和接入方案
 
+[本轮迁移清单](../../../packaging/docs/laoba-migration.md)按当前 format 2 分组、地区文案和壳配置编写。下文保留整版接入案例。授权后的运行时业务更新见[五端签名业务包](unified-business.md)与[行业及渠道依据](business-research.md)。母包发行路径、整版资源与已有分包接口保持兼容。
+
 老八煎饼摊是 LGHotfix 的接入案例。下文的 `Client/app/`、`Tools/` 和 `Config/` 路径均相对于该游戏的工程根目录。本案例使用插件的整版资源接口，源码由 LGHotfix 独立维护。[整版接入说明](../../../packaging/docs/whole-release.md) · [平台调研](platforms.md)
 
 ## 本作有哪些可复用的资源

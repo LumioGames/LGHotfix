@@ -88,7 +88,7 @@ TypeScript 内核在 packaging/engine/hotfix/，同名 js 与 d.ts 由 tsc 生�
 
 ### Task 7（wave 3，集成与验证）
 
-**Files** 主工作区管理 package*.json、packaging/package.json、packaging/src/hotfix/ 构建结果、tests/business-e2e.test.js、tests/support/business*.js、tests/browser/business.mjs、tests/packaging.test.js、examples/business/、tests/business-web.test.js、packaging/engine/hotfix/{browser,cancellation,scheduler,client,business-contract}.ts、packaging/src/{program.js,cache-lifecycle.d.ts} 等共享宿主适配，公开入口、版本与声明。
+**Files** 主工作区管理 package*.json、packaging/package.json、packaging/src/hotfix/ 构建结果、tests/business-{e2e,bridge}.test.js、tests/support/business*.{js,mjs}、tests/browser/business*.mjs、tests/installed-business.mjs、tests/packaging.test.js、examples/business/、tests/business-web.test.js、packaging/engine/hotfix/{browser,cancellation,scheduler,client,business-contract}.ts、packaging/src/{program.js,cache-lifecycle.d.ts} 等共享宿主适配，公开入口、版本与声明。
 
 **共享写入物** 主工作区独占。全量构建、生成、浏览器端口与验收日志使用仓库内目录。
 
@@ -96,7 +96,7 @@ TypeScript 内核在 packaging/engine/hotfix/，同名 js 与 d.ts 由 tsc 生�
 
 **复用** 已有 Vite/Playwright、临时签发与本地 HTTP，严格微信运行时不提供动态代码或 Node 权限，实际执行整个客户端。主工作区整合各卡，不削弱原有校验。
 
-**验收** 真实 Chrome Web 和 Lumio 来源模拟、PC 私有磁盘、两种 Capacitor 桥接契约、微信隔离环境都走相同签发到执行、配置/资产/通用文件、崩溃回滚与增量。运行全部门槛并在空目录安装打包产物。一次独立反例审查，修复问题后重验。
+**验收** 真实 Chrome Web 和 Lumio 来源模拟、PC 私有磁盘、两种 Capacitor 桥接契约、微信隔离环境都走相同签发到执行、配置/资产/通用文件、崩溃回滚与增量。运行全部门槛并在空目录安装打包产物。额外从随包文档执行一次发布、回滚及安装版首帧，用只读数据白名单验证真实游戏素材。一次独立反例审查，修复问题后重验。
 
 ### Task 8（wave 3，文档与证据）
 

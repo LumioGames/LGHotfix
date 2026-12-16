@@ -8,6 +8,8 @@ metadata:
 
 # 国内与海外的源站部署
 
+[多目标业务包](../../../packaging/docs/business.md)保持四类 CDN 路径。签名 `targets.json` 只用于制品验证。先准备所有目标与所有源的不可变内容，再逐个推进入口。原双区同步脚本的适配点见[老八迁移](../../../packaging/docs/laoba-migration.md)。
+
 制作发行配置、运行签名命令以及回滚制品的完整操作见[随包发布指南](../../../packaging/docs/deployment.md)。
 
 国内、海外共用一份签名制品。推荐海外 CDN 回源美区服务器，国内 CDN 回源国内对象存储。源站使用相同的对象路径，让国内缓存未命中时也能就近取文件。首发使用一个自有 HTTPS 域名，由部署方按网络区域分流。两地的发布序号与签名内容一致，玩家切换语言不会触发换版。中国内地加速域名应完成备案，小游戏还须登记实际使用的网络接口域名。[CDN 区域与源站](https://cloud.tencent.com/document/product/228/3149) · [加速域名备案](https://help.aliyun.com/zh/icp-filing/basic-icp-service/product-overview/use-alibaba-cloud-cdn)
