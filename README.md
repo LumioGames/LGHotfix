@@ -2,10 +2,12 @@
 
 # LGHotfix · 跨平台游戏热更新插件
 
-`@lumiogames/update-kit` 为游戏提供签名资源更新和发布工具。自研 Web 游戏可以在启动时准备必需分包，在局内预取章节或按需获取资源。本次运行的代码与资源版本在启动时确定。
+`@lumiogames/update-kit` 将受限 TypeScript 业务函数、资源、配置和通用文件一次签发到多个目标。Web、iOS、Android、自发行 PC 和微信小游戏共用解释器，在启动时定版，首帧失败可回到已验证版本。渠道代码权限须单独确认。
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
+| 了解五端架构、选型与渠道限制 | [技术调研](.spec/knowledge/features/business-research.md) · [架构决策](.spec/decisions/0016-signed-business.md) · [接入手册](packaging/docs/business.md) |
+| 迁移已有配表和发行流程 | [《老八煎饼摊》迁移清单](packaging/docs/laoba-migration.md) |
 | 把插件装进游戏 | [安装指南](packaging/INSTALL.md) |
 | 查看公开接口和接入步骤 | [插件手册](packaging/README.md) |
 | 让 Agent 在游戏工程里接入 | [可以直接复制的提示词](packaging/AGENTS.md) |
@@ -14,7 +16,7 @@
 
 `packaging/` 是完整的插件目录。单独复制它，在目录内运行 `npm pack` 即可生成安装包。在整个仓库的根目录也可以运行 `npm run packaging`。
 
-在完整仓库运行 `npm ci` 后，`npm run example:web` 启动可操作的本地网页，`npm run example` 运行整版资源的双源演示。测试位于 `tests/`，开发规则、设计与验收记录位于 `.spec/`。
+在完整仓库运行 `npm ci` 后，`npm run example:business` 演示逻辑和素材切换、故障熔断与签名回滚，`npm run example:web` 启动可操作的本地网页，`npm run example` 运行整版资源的双源演示。打包后用 `npm run test:package` 在空项目验收安装包。测试位于 `tests/`，开发规则、设计与验收记录位于 `.spec/`。
 
 ## 许可证
 

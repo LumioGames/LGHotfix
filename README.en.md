@@ -2,7 +2,7 @@
 
 # LGHotfix · Cross-Platform TypeScript Game Hot-Update Kit
 
-**`@lumiogames/update-kit`** provides Ed25519-signed asset bundle updates, resumable browser storage, and dual-region CDN publishing/rollback tooling for cross-platform games — designed to be integrated cleanly by both human engineers and AI coding agents (**Claude Code**, **Codex**, **Cursor**, **OpenCode**, **DeepSeek Harness / DSH**).
+**`@lumiogames/update-kit`** compiles a restricted TypeScript game loop to portable bytecode and signs code, assets, configuration and files for Web, iOS, Android, desktop and WeChat Mini Games. It supports incremental downloads, dual-region publishing and startup recovery. Distribution of downloaded logic requires separate channel authorization. [Integration guide (ZH)](packaging/docs/business.md)
 
 Web games prepare required startup bundles on launch, prefetch upcoming chapters in-session, or load optional packs on demand. Both code and asset versions are pinned at startup so active sessions remain consistent while newly opened sessions adopt newly published releases.
 
@@ -26,7 +26,7 @@ cd packaging
 npm pack
 
 # Install the packed tarball inside your game repository
-npm install ./vendor/lumiogames-update-kit-0.1.0.tgz
+npm install ./vendor/lumiogames-update-kit-0.2.0.tgz
 
 # Verify CLI (keygen, pack, publish, rollback) and ESM exports
 npx --no-install game-update --help
@@ -35,14 +35,15 @@ node --input-type=module -e "import { createHotfixClient } from '@lumiogames/upd
 
 ## Public Entry Points (`@lumiogames/update-kit`)
 
-- **Chunked Web Hotfix (format 2)**:
+- **Signed business releases (format 2)** use `/hotfix/business` for boot and configuration, `/hotfix/vm` for the interpreter, and `/hotfix/browser`, `/hotfix/capacitor`, `/hotfix/desktop` or `/hotfix/wechat` for the host.
+- **Chunked Web Hotfix (format 2)**
   - `@lumiogames/update-kit/hotfix` — startup preparation, prefetch, on-demand loading, and session pinning
   - `@lumiogames/update-kit/hotfix/browser` — IndexedDB + Web Locks storage host with resumable downloads
   - `@lumiogames/update-kit/hotfix/protocol` — manifest & artifact path contract
 - **Whole-Release Assets & Host Adapters (format 1)**:
   - `@lumiogames/update-kit`, `/assets`, `/browser`, `/mini`, `/program`, `/portable-crypto`
 - **Publishing CLI**:
-  - `game-update keygen` / `pack` / `publish` / `rollback` — Ed25519 manifest signing, content-addressed bundle packing, atomic dual-origin CDN publishing (S3/OSS/local), and signed rollback.
+  - `game-update keygen` / `pack` / `publish` / `rollback` — Ed25519 manifest signing, content-addressed bundle packing, staged dual-origin CDN publishing (S3/OSS/local), and signed rollback.
 
 ## Local Demos & Tests
 
@@ -50,7 +51,12 @@ From the full repository root:
 
 ```sh
 npm ci
-npm test              # 138 unit & publishing tests
+npm run build
+npm test              # Unit, integration and publishing tests
+npm run test:browser  # Chrome or Chromium
+npm run packaging
+npm run test:package  # Install the tarball in an empty project and run its CLI and VM
+npm run example:business  # Signed logic, assets and crash recovery
 npm run example:web   # Interactive browser demo with signed chunked bundles
 npm run example       # Dual-origin whole-release publish, recovery, and rollback demo
 ```
