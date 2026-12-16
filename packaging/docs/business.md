@@ -170,7 +170,9 @@ const nativeOptions = {
 
 使用 `ios-app-store` 或 `google-play`。`shell` 是从安装构建文件清单取得的 `Record<string, Uint8Array>`，包括 `index.html`、原 JS/CSS、所有入口依赖和原 `client-bundle/`，文件名用安全相对路径。`hotfix/` 留给插件。壳文件不可来自远端，重载后仍须传入相同的安装文件。`singleRuntime` 只用于确知单一 WebView 的场合。若系统 WebCrypto 不支持 Ed25519，显式装配 `createPortableCrypto`。确保应用私有根目录存在、可写，二进制 I/O 不设文本编码。
 
-插件按作用域、壳指纹和清单摘要隔离目录。将内置壳与本次 `hotfix/` 的签名探针、清单、全部内容对象展开到同卷暂存目录，重新列目录并逐个读回校验，原子 rename 后再调用 `WebView.setServerBasePath`。原生端加载固定 `index.html`，通过 `getServerBasePath` 识别重载。禁配 `server.url`，不调用 `persistServerBasePath`，冷启动从可信安装入口重验。为缓存、完整新目录和上一好版预留空间，按需资源在物化移动根时也会下载。磁盘回收须避开当前、待启动和恢复目录。
+插件按作用域、壳指纹和清单摘要隔离目录。将内置壳与本次 `hotfix/` 的签名探针、清单、全部内容对象展开到同卷暂存目录，重新列目录并逐个读回校验，原子 rename 后再调用 `WebView.setServerBasePath`。原生端加载固定 `index.html`，通过 `getServerBasePath` 识别重载。禁配 `server.url`，不调用 `persistServerBasePath`，冷启动从可信安装入口重验。为缓存、完整新目录和上一好版预留空间，按需资源在物化正常候选根时也会下载。磁盘回收须避开当前、待启动和恢复目录。
+
+如果首次试运行失败，旧安装版里尚未下载的按需资源不能阻塞回退。恢复安装版时使用独立的 `installed/<清单摘要>` 目录，信封和清单必须逐字节匹配受信安装包。只物化安装壳、签名元数据、内置与启动必需组的完整依赖闭包。未随包的可选文件仍由资源会话按需验证和读取。候选重载时本地清单或必需对象消失，会隔离该序号并恢复旧版。若已确认根在下一次切入之前校验失败，保留其签名序号并从安装版启动，提示 `recovery`，等待更高序号修复。恢复导航也被打断时，从可信安装入口冷启动，避免重复换根。`startBusiness` 的 `signal` 还会传入镜像物化流程，在目录改名与请求导航前检查。已经提交但尚未导航的完整目录可在下次启动重新验证。
 
 ### PC 自发行壳
 
