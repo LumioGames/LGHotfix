@@ -10,7 +10,8 @@ game-update publish --from DIR --keys FILE --mirror DIR [--mirror DIR ...]
 game-update publish --from DIR --keys FILE --origins FILE [--mirror DIR ...]
 game-update rollback --from DIR --sequence N --out DIR
 
-format 2 的 pack 和 rollback 生成 client-bundle/ 与 cdn-release/。publish 和 rollback 的 --from 指向 cdn-release/。
+format 2 单目标的 --from 指向 cdn-release/。以 targets 代替 target 可一次签发多个目标，
+每个目标生成 client-bundle/ 和 cdn-release/。批量 publish 和 rollback 的 --from 指向含 targets.json 的输出根目录。
 pack 和 rollback 从 UPDATE_KIT_SIGNING_KEY_FILE 读取私钥文件。`
 
 const flags = {
@@ -47,11 +48,15 @@ async function main(args) {
       manifest = await rollBack(values.from, Number(values.sequence), values.out)
       break
   }
-  let summary = command + ' OK，序号 ' + manifest.sequence + '，资源 ' + manifest.assets.length + ' 项'
-  if (command === 'pack' && manifest.format === 2) {
-    const required = new Map(requiredAssets(manifest).map(asset => [asset.sha256, asset.size]))
+  const batch = Array.isArray(manifest)
+  const list = batch ? manifest : [manifest]
+  let summary = command + ' OK，序号 ' + list[0].sequence
+  if (batch) summary += '，' + list.length + ' 个目标，每目标资源 ' + list[0].assets.length + ' 项'
+  else summary += '，资源 ' + manifest.assets.length + ' 项'
+  if (command === 'pack' && list[0].format === 2) {
+    const required = new Map(list.flatMap(requiredAssets).map(asset => [asset.sha256, asset.size]))
     const size = [...required.values()].reduce((total, bytes) => total + bytes, 0)
-    summary += '，启动必需 ' + required.size + ' 个对象、' + size + ' 字节'
+    summary += (batch ? '，各目标启动必需合计去重 ' : '，启动必需 ') + required.size + ' 个对象、' + size + ' 字节'
   }
   console.log(summary)
 }

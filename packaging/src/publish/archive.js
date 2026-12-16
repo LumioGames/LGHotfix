@@ -1,11 +1,13 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, webcrypto } from 'node:crypto'
-import { lstat, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { createWebCrypto, currentPath, objectPath, validateManifest, verifyEnvelope } from '../protocol.js'
 import { isProgramFile, safeName } from '../format.js'
-import { createCdnDirectory, packHotfix, readHotfixManifest, saveHotfix } from './hotfix.js'
-import { MAX_PROBE_BYTES, versionPath } from '../hotfix/protocol.js'
+import { packHotfix, readHotfixManifest, saveHotfixes } from './hotfix.js'
+import { readMatrix } from './matrix.js'
+import { BYTECODE_TARGETS, MAX_PROBE_BYTES, versionPath } from '../hotfix/protocol.js'
+import { createBusinessVM } from '../hotfix/vm.js'
 import { buildDirectory, copyChecked, fileStatus, importSourceAsset, parseJson, verifyObject, writeNewFile } from './files.js'
 
 function publicHex(privateKey) {
@@ -69,6 +71,9 @@ export async function packRelease(configPath, output) {
   const identity = { format: 1, app, target, channel, abi, sequence, release }
   checkKeyId(keyId)
   if (config.format !== undefined && ![1, 2].includes(config.format)) throw new Error('不支持的 format 版本')
+  if (config.targets !== undefined && (config.format !== 2 || target !== undefined)) {
+    throw new Error('targets 仅允许 format 2，不能与 target 同时指定')
+  }
   const signer = await signingKey()
   if (config.format === 2) {
     return buildDirectory(output, stage => packHotfix(configPath, config, stage, signer, probe => envelopeText(keyId, signer.key, probe)))
@@ -77,7 +82,9 @@ export async function packRelease(configPath, output) {
   return buildDirectory(output, async stage => {
     await mkdir(join(stage, 'objects'))
     const assets = []
-    for (const { id, type, file } of config.assets) {
+    for (const { id, type, file, kind, fileByTarget } of config.assets) {
+      if (fileByTarget !== undefined) throw new Error('fileByTarget 需要 format 2 的 targets')
+      if (kind === 'bytecode') throw new Error('Bytecode 需要 format 2 的授权')
       if (typeof file !== 'string' || !file) throw new Error('素材需要有效的 file 路径')
       if (isProgramFile(file)) {
         throw new Error('可执行资源随程序包发布 ' + file)
@@ -92,19 +99,32 @@ export async function packRelease(configPath, output) {
   })
 }
 
-async function releaseEnvelope(directory) {
-  const path = join(directory, 'version.json')
-  const info = await fileStatus(path)
-  if (!info) return { text: await readFile(join(directory, 'manifest.json'), 'utf8'), hotfix: false }
+async function releaseEnvelope(directory, nested = false) {
+  const index = !nested && await fileStatus(join(directory, 'targets.json'))
+  if (!nested && !index && (await readdir(directory)).some(name => BYTECODE_TARGETS.includes(name))) {
+    throw new Error('批量制品缺少已签名的 targets.json')
+  }
+  const path = join(directory, index ? 'targets.json' : 'version.json')
+  const info = index || await fileStatus(path)
+  if (!info && !nested) return { text: await readFile(join(directory, 'manifest.json'), 'utf8') }
+  if (!info) throw new Error('批量制品缺少 version.json ' + directory)
   if (!info.isFile() || info.size > MAX_PROBE_BYTES) throw new Error('Invalid probe file or size')
-  return { text: await readFile(path, 'utf8'), hotfix: true }
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(path))
+  return { text, hotfix: true, batch: Boolean(index) }
 }
 
-export async function openRelease(directory, keys, sourceEnvelope) {
-  const { text, hotfix } = sourceEnvelope ?? await releaseEnvelope(directory)
+export async function openReleases(directory, keys, sourceEnvelope) {
+  const source = sourceEnvelope ?? await releaseEnvelope(directory)
+  const crypto = createWebCrypto(keys, webcrypto.subtle)
+  const releases = source.batch
+    ? await readMatrix(directory, source.text, crypto, async cdn => openRelease(cdn, crypto, await releaseEnvelope(cdn, true)))
+    : [await openRelease(directory, crypto, source)]
+  return { releases, batch: source.batch }
+}
+
+async function openRelease(directory, crypto, { text, hotfix }) {
   const untrusted = parseJson(text, '发布信封')
   const claimedScope = parseJson(untrusted.payload, '签名内容')
-  const crypto = createWebCrypto(keys, webcrypto.subtle)
   const metadata = hotfix
     ? await readHotfixManifest(directory, text, claimedScope, crypto)
     : { manifest: await verifyEnvelope(text, claimedScope, crypto) }
@@ -120,7 +140,21 @@ export async function openRelease(directory, keys, sourceEnvelope) {
     if (prior && prior.size !== asset.size) throw new Error('相同摘要声明了不同的长度')
     objects.set(asset.sha256, asset)
   }
-  for (const asset of objects.values()) await verifyObject(join(directory, objectPath(asset.sha256)), asset)
+  for (const asset of objects.values()) {
+    const path = join(directory, objectPath(asset.sha256))
+    if (asset.kind !== 'bytecode') {
+      await verifyObject(path, asset)
+      continue
+    }
+    // 外部签发的制品也须通过解释器校验。摘要与结构校验使用同一份受限大小的字节。
+    const info = await lstat(path)
+    if (!info.isFile() || info.size !== asset.size) throw new Error('Invalid bytecode file or size ' + path)
+    const bytes = await readFile(path)
+    if (bytes.length !== asset.size || await crypto.digest(bytes) !== asset.sha256) {
+      throw new Error('Bytecode SHA-256 mismatch ' + path)
+    }
+    createBusinessVM(bytes)
+  }
   const files = [...objects.values()].map(asset => ({ ...asset, path: objectPath(asset.sha256) }))
   if (catalog) files.push(catalog)
   const head = hotfix ? versionPath(manifest) : currentPath(manifest)
@@ -132,22 +166,26 @@ export async function rollBack(directory, sequence, output) {
   const source = await releaseEnvelope(directory)
   const { keyId } = parseJson(source.text, '回滚源信封')
   checkKeyId(keyId)
-  const archive = await openRelease(directory, { [keyId]: publicHex(key) }, source)
-  if (!Number.isSafeInteger(sequence) || sequence <= archive.manifest.sequence) {
+  const { releases, batch } = await openReleases(directory, { [keyId]: publicHex(key) }, source)
+  if (!Number.isSafeInteger(sequence) || sequence <= releases[0].manifest.sequence) {
     throw new Error('回滚序号必须高于原清单的序号')
   }
-  const manifest = { ...archive.manifest, sequence }
+  const manifests = releases.map(release => ({ ...release.manifest, sequence }))
   return buildDirectory(output, async stage => {
-    const dest = source.hotfix ? await createCdnDirectory(stage) : stage
-    if (!source.hotfix) await mkdir(join(stage, 'objects'))
-    for (const asset of archive.objects) {
-      if (asset.sha256 === digest) throw new Error('签名私钥不能作为素材')
-      const path = objectPath(asset.sha256)
-      await copyChecked(join(directory, path), join(dest, path), asset)
+    await mkdir(join(stage, 'objects'))
+    const copied = new Set()
+    for (const archive of releases) {
+      for (const asset of archive.objects) {
+        if (asset.sha256 === digest) throw new Error('签名私钥不能作为素材')
+        if (copied.has(asset.sha256)) continue
+        const path = objectPath(asset.sha256)
+        await copyChecked(join(archive.directory, path), join(stage, path), asset)
+        copied.add(asset.sha256)
+      }
     }
     if (source.hotfix) {
-      return saveHotfix(stage, dest, manifest, archive.probe.minProgramVersion, probe => envelopeText(keyId, key, probe))
+      return saveHotfixes(stage, manifests, releases[0].probe.minProgramVersion, payload => envelopeText(keyId, key, payload), batch)
     }
-    return saveCatalog(stage, manifest, keyId, key)
+    return saveCatalog(stage, manifests[0], keyId, key)
   })
 }

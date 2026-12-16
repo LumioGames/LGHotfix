@@ -1,8 +1,9 @@
-import { mkdir, open, readFile, realpath } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { scopePath } from '../protocol.js'
-import { copyChecked, fileStatus, makeMirrorDirectory, parseJson, replaceHead, writeImmutable, writeNewFile } from './files.js'
-import { openRelease } from './archive.js'
+import { copyChecked, fileStatus, makeMirrorDirectory, parseJson, syncPath, writeImmutable, writeNewFile } from './files.js'
+import { openReleases } from './archive.js'
 import { checkPublished } from './published.js'
 import { openS3Origin } from './s3.js'
 
@@ -46,6 +47,7 @@ async function prepareDestination(root, release) {
   const saved = join(archive, release.manifest.sequence + '.json')
   const previous = await validateHead(head, release, false)
   await validateHead(saved, release, true)
+  let pending
   return {
     async stage() {
       for (const file of release.files) {
@@ -53,9 +55,20 @@ async function prepareDestination(root, release) {
       }
       await writeImmutable(saved, temp => writeNewFile(temp, release.text), path => validateHead(path, release, true))
       await validateHead(saved, release, true)
+      // 所有入口也先写完并刷新。最后一个目录写入失败时，前面的入口尚未切换。
+      if (previous !== release.text) {
+        pending = join(dirname(head), '.current-' + randomUUID())
+        await writeNewFile(pending, release.text)
+      }
     },
     async promote() {
-      if (previous !== release.text) await replaceHead(head, release.text)
+      if (!pending) return
+      await rename(pending, head)
+      pending = undefined
+      await syncPath(dirname(head), true)
+    },
+    async discard() {
+      if (pending) await rm(pending, { force: true })
     },
   }
 }
@@ -76,7 +89,14 @@ async function originsFrom(file) {
 
 export async function publishRelease(directory, keyringPath, mirrors = [], originsPath) {
   const keys = parseJson(await readFile(keyringPath, 'utf8'), '发布公钥集')
-  const release = await openRelease(directory, keys)
+  const { releases, batch } = await openReleases(directory, keys)
+  // 每份目标制品已独立核验。相同路径的不可变对象在每个源站只准备一次。
+  const seen = new Set()
+  const sources = releases.map(release => ({ ...release, files: release.files.filter(file => {
+    if (seen.has(file.path)) return false
+    seen.add(file.path)
+    return true
+  }) }))
   const origins = [...mirrors.map(path => ({ type: 'directory', path })), ...await originsFrom(originsPath)]
   if (!origins.length) throw new Error('发布至少需要一个镜像目录或对象存储源站')
   const roots = new Set()
@@ -94,15 +114,23 @@ export async function publishRelease(directory, keyringPath, mirrors = [], origi
     // 一致的加锁顺序使两次交叉发布不会互相占住对方的镜像。
     for (const root of [...roots].sort()) locks.push(await lockMirror(root))
     // 目录锁已持有。先切仍有竞争可能的桶，再推进这些目录。
-    for (const origin of cloud) destinations.push(await origin.prepare(release))
-    for (const root of roots) destinations.push(await prepareDestination(root, release))
+    for (const origin of cloud) {
+      for (const source of sources) destinations.push(await origin.prepare(source))
+    }
+    for (const root of roots) {
+      for (const source of sources) destinations.push(await prepareDestination(root, source))
+    }
     for (const destination of destinations) await destination.stage()
     // 两个独立源的这个短窗口不能封装为同一个文件系统事务。
     // 再次发布相同的签名版本可完成未切换的镜像。
     for (const destination of destinations) await destination.promote()
-    return release.manifest
+    return batch ? releases.map(release => release.manifest) : releases[0].manifest
   } finally {
-    for (const lock of locks.reverse()) lock.close()
-    for (const origin of cloud) origin.close()
+    try {
+      await Promise.all(destinations.map(destination => destination.discard?.()))
+    } finally {
+      for (const lock of locks.reverse()) lock.close()
+      for (const origin of cloud) origin.close()
+    }
   }
 }
