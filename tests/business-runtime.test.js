@@ -1,21 +1,25 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { acquireRuntimeLock } from '../packaging/src/cache-lifecycle.js';
 import { createWebCrypto, scopePath } from '../packaging/src/protocol.js';
 import { compileBusiness } from '../packaging/src/publish/compile.js';
 import { mergeConfig, startBusiness } from '../packaging/src/hotfix/business.js';
+import { bundledAssets, bundledObjectPath } from '../packaging/src/hotfix/protocol.js';
+import { device as nativeDevice } from './support/business-device.js';
 
 const keys = generateKeyPairSync('ed25519');
 const crypto = createWebCrypto({ test: Buffer.from(keys.publicKey.export({ format: 'jwk' }).x, 'base64url').toString('hex') });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const scope = { app: 'shop', target: 'web', channel: 'test', abi: 1 };
+const webScope = { app: 'shop', target: 'web', channel: 'test', abi: 1 };
 const boot = { policy: 'required', order: 0, bundled: true, evictable: false };
 const defaults = { tuning: { shop: { price: 5, currency: 'coin' }, tabs: [1, 2] } };
 const frame = ({ vm }) => vm.frame({ count: 3 }).result;
 const invoke = context => { frame(context); };
 
-function release(sequence, options = {}) {
+function release(sequence, options = {}, scope = webScope) {
   const { version = sequence, min = '1.0.0', config = { shop: { price: version }, tabs: [version], event: true },
     configId = 'tuning', configGroup = 'boot', script = 'input("count") * config("tuning", "shop.price") + ' + version,
     code = compileBusiness('export function frame() { return ' + script + '; }') } = options;
@@ -41,7 +45,7 @@ function release(sequence, options = {}) {
 }
 
 // Low-level storage and transport only. Every run verifies real signatures, pins a real session and interprets LGBC.
-function device(remote, bundled = release(1)) {
+function device(remote, bundled = release(1), scope = webScope) {
   const objects = new Map(), cached = new Map();
   const calls = [], bootKey = Symbol(), cacheKey = Symbol();
   const host = {
@@ -578,3 +582,218 @@ test('expiry stops an in-flight first-frame fetch even with a separate caller si
   assert.equal(external.signal.aborted, false);
   await f.released();
 });
+
+// Native Filesystem operations use a real temporary directory. Only navigation and transport are simulated.
+async function mobile(t, platform, changes) {
+  const scope = { ...webScope, target: platform === 'ios' ? 'ios-app-store' : 'google-play' };
+  const make = (sequence, options) => release(sequence, options, scope);
+  const one = make(1), two = make(2, changes);
+  const shell = { 'index.html': Buffer.from('<!doctype html>'),
+    'client-bundle/version.json': Buffer.from(one.envelope), 'client-bundle/bundled-catalog.json': one.manifestBytes };
+  for (const asset of bundledAssets(JSON.parse(one.manifestBytes))) {
+    shell['client-bundle/' + bundledObjectPath(asset)] = one.read(asset);
+  }
+  const phone = await nativeDevice(t, platform);
+  const { state } = phone;
+  const f = device(two, one, scope);
+  function options(overrides) {
+    const mount = phone.mount(shell);
+    return { mount, bundled: mount.bundled, approvedAssets: true, ...overrides };
+  }
+  const start = overrides => f.start(options(overrides));
+  const ready = (sequence, overrides) => f.ready(sequence, options(overrides));
+  async function navigate(expected, overrides) {
+    const count = state.requests.length;
+    const game = await start(overrides);
+    assert.equal(game.status, 'reloading');
+    assert.equal(game.manifestSha256, expected.hash);
+    assert.equal(state.requests.length, count + 1);
+    await f.released();
+    state.loaded = state.requests.at(-1);
+    assert.equal(await options().mount.current(scope), expected.hash);
+    return game;
+  }
+  return { ...f, start, ready, navigate, make, one, two, state, filesystem: phone.options.filesystem,
+    cold() { state.loaded = phone.installed; } };
+}
+
+for (const platform of ['ios', 'android']) {
+  const name = 'mobile recovery ' + platform + ' ';
+
+  test(name + 'first failed frame restores signed installation without requesting an uncached optional object', async t => {
+    const f = await mobile(t, platform, { script: '1 / 0' });
+    await f.navigate(f.two);
+    const extra = JSON.parse(f.two.manifestBytes).assets.find(a => a.id === 'extra');
+    assert.deepEqual(await readFile(join(f.state.loaded, 'hotfix', bundledObjectPath(extra))), f.two.read(extra));
+    f.calls.length = 0;
+    const rescue = await f.navigate(f.one, { offline: true });
+    assert.match(rescue.recovery, /finite/i);
+    const root = join(f.state.loaded, 'hotfix');
+    assert.equal(await readFile(join(root, 'version.json'), 'utf8'), f.one.envelope);
+    assert.deepEqual(await readFile(join(root, 'bundled-catalog.json')), f.one.manifestBytes);
+    for (const asset of JSON.parse(f.one.manifestBytes).assets) {
+      const path = join(root, bundledObjectPath(asset));
+      if (asset.id === 'extra') await assert.rejects(readFile(path), { code: 'ENOENT' });
+      else assert.deepEqual(await readFile(path), Buffer.from(f.one.read(asset)));
+    }
+    const restored = await f.ready(1, { offline: true });
+    assert.equal(frame(restored), 4);
+    assert.match(restored.recovery, /2/);
+    assert.deepEqual(f.calls, []);
+    f.cold();
+    assert.match((await f.ready(1)).recovery, /2/);
+    assert.equal(f.state.requests.length, 2);
+    await f.released();
+  });
+
+  for (const damage of ['missing manifest', 'bad manifest', 'missing code', 'bad code', 'lost during first frame']) {
+    test(name + damage + ' after navigation quarantines only the trial and resumes the confirmed root offline', async t => {
+      const f = await mobile(t, platform);
+      await f.navigate(f.two);
+      await f.ready(2);
+      const four = f.make(4);
+      f.host.remote = four;
+      await f.navigate(four);
+      f.calls.length = 0;
+      const code = JSON.parse(four.manifestBytes).assets.find(a => a.kind === 'bytecode');
+      if (damage === 'missing manifest') f.cached.delete(four.hash);
+      if (damage === 'bad manifest') f.cached.set(four.hash, Buffer.alloc(four.manifestBytes.length));
+      if (damage === 'missing code') f.objects.delete(code.sha256);
+      if (damage === 'bad code') f.objects.set(code.sha256, Buffer.alloc(code.size));
+      if (damage === 'lost during first frame') {
+        let reads = 0;
+        const read = f.host.readObject;
+        f.host.readObject = async (key, asset) => {
+          if (asset.sha256 === code.sha256 && ++reads === 2) f.objects.delete(code.sha256);
+          return read(key, asset);
+        };
+      }
+      const rescue = await f.navigate(f.two);
+      assert.match(rescue.recovery, /4.*unavailable/i);
+      assert.match((await f.ready(2)).recovery, /4.*unavailable/i);
+      assert.deepEqual(f.calls, []);
+      f.host.remote = f.make(3);
+      assert.match((await f.ready(2)).recovery, /4/);
+      assert.equal(f.state.requests.length, 3);
+      for (const sequence of [2, 4]) {
+        f.host.remote = f.make(sequence, { version: 7 });
+        await assert.rejects(f.start(), /conflict/i);
+      }
+      f.host.remote = f.make(5);
+      await f.navigate(f.host.remote);
+      assert.equal((await f.ready(5)).recovery, undefined);
+      await f.released();
+    });
+  }
+
+  test(name + 'first trial cache loss respects the program floor, download faults and cancellation', async t => {
+    const f = await mobile(t, platform, { min: '2.0.0' });
+    const upgraded = { programVersion: '2.0.0' };
+    const obtain = f.host.obtainObject;
+    f.host.obtainObject = async function (...args) {
+      if (args[1].id === 'extra') throw new Error('optional transfer failed');
+      return obtain.apply(this, args);
+    };
+    await assert.rejects(f.start(upgraded), /optional transfer failed/);
+    await f.released();
+    const stop = new AbortController();
+    f.host.obtainObject = async function (...args) {
+      await obtain.apply(this, args);
+      if (args[1].id === 'extra') stop.abort(new Error('cancel staging'));
+    };
+    await assert.rejects(f.start({ ...upgraded, signal: stop.signal }), /cancel staging/);
+    await f.released();
+    assert.equal(f.state.requests.length, 0);
+    assert.equal(f.state.renames.length, 0);
+    assert.equal(JSON.parse(f.host.head).good, f.one.envelope);
+    f.host.obtainObject = obtain;
+    await f.navigate(f.two, upgraded);
+    f.cached.delete(f.two.hash);
+    f.calls.length = 0;
+    assert.deepEqual(await f.start(), { status: 'force-program-update', minProgramVersion: '2.0.0' });
+    assert.match((await f.navigate(f.one, upgraded)).recovery, /2.*unavailable/i);
+    assert.match((await f.ready(1, upgraded)).recovery, /2.*unavailable/i);
+    assert.deepEqual(f.calls, []);
+    assert.match((await f.ready(1, upgraded)).recovery, /2/);
+    assert.equal(f.state.requests.length, 2);
+    await f.released();
+  });
+
+  test(name + 'cancelling the last disk check cannot activate a new root or replace the confirmed release', async t => {
+    const f = await mobile(t, platform);
+    await f.navigate(f.two);
+    await f.ready(2);
+    const stop = new AbortController();
+    const read = f.filesystem.readFile;
+    const before = f.state.writes.length;
+    let checked = 0;
+    f.host.remote = f.make(3);
+    f.filesystem.readFile = async options => {
+      const file = await read(options);
+      if (f.state.renames.length === 2 && ++checked === f.state.writes.length - before) {
+        stop.abort(new Error('cancel navigation'));
+      }
+      return file;
+    };
+    await assert.rejects(f.start({ signal: stop.signal }), /cancel navigation/);
+    await f.released();
+    assert.equal(f.state.requests.length, 1);
+    assert.deepEqual(JSON.parse(f.host.head), { format: 1, good: f.two.envelope });
+    await f.ready(2, { offline: true });
+    await f.navigate(f.host.remote);
+    await f.ready(3);
+    assert.equal(f.state.renames.length, 2);
+    await f.released();
+  });
+
+  test(name + 'online cold start refuses a damaged confirmed root and retains its signed floor', async t => {
+    const f = await mobile(t, platform);
+    await f.navigate(f.two);
+    await f.ready(2);
+    await writeFile(join(f.state.loaded, 'index.html'), 'damaged');
+    for (let i = 0; i < 2; i++) {
+      f.cold();
+      const restored = await f.ready(1);
+      assert.match(restored.recovery, /integrity mismatch index.html/i);
+      assert.equal(f.state.requests.length, 1);
+    }
+    f.host.remote = f.make(2, { version: 7 });
+    await assert.rejects(f.start(), /conflict/i);
+    f.host.remote = f.make(3);
+    await f.navigate(f.host.remote);
+    assert.equal((await f.ready(3)).recovery, undefined);
+    await f.released();
+  });
+
+  test(name + 'lost confirmed catalog on reentry restores the installation and allows online repair', async t => {
+    const f = await mobile(t, platform);
+    await f.navigate(f.two);
+    await f.ready(2);
+    f.cold();
+    await f.navigate(f.two);
+    f.calls.length = 0;
+    f.cached.delete(f.two.hash);
+    assert.match((await f.navigate(f.one)).recovery, /unavailable/i);
+    assert.ok((await f.ready(1)).recovery);
+    assert.deepEqual(f.calls, []);
+    f.cold();
+    await f.navigate(f.two);
+    assert.equal((await f.ready(2)).recovery, undefined);
+    await f.released();
+  });
+
+  test(name + 'a failed rescue navigation never repeats while the wrong image is loaded', async t => {
+    const f = await mobile(t, platform, { script: '1 / 0' });
+    await f.navigate(f.two);
+    const wrong = f.state.loaded;
+    await f.navigate(f.one);
+    f.state.loaded = wrong;
+    f.calls.length = 0;
+    for (let i = 0; i < 2; i++) await assert.rejects(f.start(), /recovery navigation interrupted/i);
+    assert.equal(f.state.requests.length, 2);
+    f.cold();
+    assert.match((await f.ready(1)).recovery, /2/);
+    assert.deepEqual(f.calls, []);
+    await f.released();
+  });
+}

@@ -14,11 +14,12 @@ export interface Pending {
 
 export interface Block {
   release: Release;
-  reason: 'interrupted' | 'failed' | 'timeout';
+  reason: 'interrupted' | 'failed' | 'timeout' | 'unavailable';
 }
 
 export function recoveryMessage(block: Block) {
-  return 'Business release ' + block.release.probe.sequence + ' startup ' + block.reason;
+  const reason = block.reason === 'unavailable' ? 'failed because local data was unavailable' : block.reason;
+  return 'Business release ' + block.release.probe.sequence + ' startup ' + reason;
 }
 
 /** Called under acquireBoot. The journal can point at signed releases, never grant trust to one. */
@@ -60,7 +61,8 @@ export async function openJournal({ host, scope, crypto, bundled }: BusinessOpti
       if (data.blocked) {
         const release = await local(data.blocked);
         if (release && release.probe.sequence > good.probe.sequence) {
-          const reason = data.reason === 'interrupted' || data.reason === 'timeout' ? data.reason : 'failed';
+          const reason = data.reason === 'interrupted' || data.reason === 'timeout' || data.reason === 'unavailable'
+            ? data.reason : 'failed';
           blocked = { release, reason };
         }
       }

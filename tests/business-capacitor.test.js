@@ -276,3 +276,34 @@ test('supports Capacitor Library and the private non-synced Library directory', 
     assert.equal(await manager.current(scope), image.manifestSha256);
   }
 });
+
+test('mobile recovery rejects a restore request that does not match the signed installed bundle', async t => {
+  const original = await release(t, 'ios'), next = await release(t, 'ios', 2);
+  const { state, mount } = await device(t, 'ios');
+  const shell = shellFor(original.bundle);
+  const restore = { ...next.image, restoreInstalled: true };
+  await assert.rejects(mount(shell).activate(restore), /installed/i);
+  await assert.rejects(mount({ ...shell, 'client-bundle/version.json': next.bundle['version.json'] })
+    .activate(restore), /installed/i);
+  const signed = JSON.parse(original.image.envelope);
+  await assert.rejects(mount(shell).activate({ ...original.image, restoreInstalled: true,
+    envelope: JSON.stringify({ ...signed, signature: '0'.repeat(128) }) }), /signature|签名/i);
+  assert.equal(state.writes.length, 0);
+  assert.equal(state.requests.length, 0);
+});
+
+test('mobile recovery retains bundled optional files and distinguishes the installed root from a full image', async t => {
+  const { scope, image, bundle } = await release(t, 'android');
+  const { state, mount } = await device(t, 'android');
+  const manager = mount(shellFor(bundle));
+  await manager.activate(image);
+  await manager.activate({ ...image, restoreInstalled: true });
+  const [full, installed] = state.requests;
+  assert.notEqual(full, installed);
+  state.loaded = installed;
+  assert.equal(await manager.current(scope), image.manifestSha256);
+  const extra = bundledObjectPath(image.session.manifest.assets.find(a => a.id === 'extra/path'));
+  assert.deepEqual(await readFile(join(installed, 'hotfix', extra)), bundle[extra]);
+  state.loaded = join(dirname(installed), 'a'.repeat(64));
+  assert.equal(await manager.current(scope), null);
+});

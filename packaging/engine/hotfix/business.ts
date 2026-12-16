@@ -1,5 +1,5 @@
 import { scopePath } from '../../src/protocol.js';
-import { BootTimeout, firstFrame, ResourceFailure } from './business-boot.js';
+import { BootTimeout, firstFrame, ImageIntegrityFailure, ResourceFailure } from './business-boot.js';
 import type { BusinessOptions, BusinessResult, ConfigMap } from './business-contract.js';
 import { openJournal, recoveryMessage } from './business-journal.js';
 import type { Release } from './business-journal.js';
@@ -95,7 +95,7 @@ async function startLocked(options: BusinessOptions, key: string): Promise<Busin
     const { release, phase } = pending;
     if (release === installed) {
       if (active && active !== installed.probe.manifestSha256) {
-        await save(good, blocked);
+        // Keep the requested rescue root until a genuine reload or cold start. Never request it in a loop.
         throw new Error('Recovery navigation interrupted. Restart from the installed application');
       }
       useInstalled('Restored installed business image');
@@ -105,6 +105,20 @@ async function startLocked(options: BusinessOptions, key: string): Promise<Busin
       blocked = { release, reason: 'interrupted' };
       await save(good, blocked);
     } else useInstalled('Navigation to healthy business image interrupted');
+  }
+
+  function resumingTrial() {
+    return pending?.phase === 'mounting' && selected === pending.release && selected !== good && selected !== installed;
+  }
+
+  async function quarantine(error: unknown) {
+    blocked = { release: selected, reason: error instanceof ResourceFailure ? 'unavailable' :
+      error instanceof BootTimeout ? 'timeout' : 'failed' };
+    await save(good, blocked);
+    const detail = error instanceof Error ? error.message : error;
+    recovery = recoveryMessage(blocked) + (typeof detail === 'string' && detail ? ': ' + detail : '');
+    selected = good;
+    local = true;
   }
 
   async function pick(request?: AbortSignal) {
@@ -130,6 +144,10 @@ async function startLocked(options: BusinessOptions, key: string): Promise<Busin
       prepared = await prepare(options, selected === installed ? installed : good, pick, () => local);
     } catch (error) {
       signal?.throwIfAborted();
+      if (resumingTrial() && error instanceof ResourceFailure) {
+        await quarantine(error);
+        continue;
+      }
       if (local && selected === good && good !== installed && error instanceof ResourceFailure) {
         useInstalled('Verified local release unavailable. Restored installed business image');
         continue;
@@ -152,7 +170,8 @@ async function startLocked(options: BusinessOptions, key: string): Promise<Busin
       try {
         signal?.throwIfAborted();
         if (navigate) {
-          await mount.activate({ session, envelope, manifestSha256, manifestBytes: catalog, crypto });
+          await mount.activate({ session, envelope, manifestSha256, manifestBytes: catalog, crypto, signal,
+            restoreInstalled: selected === installed });
           return { status: 'reloading', manifestSha256, recovery };
         }
         const context = await firstFrame(options, session, async () => {
@@ -164,21 +183,18 @@ async function startLocked(options: BusinessOptions, key: string): Promise<Busin
         return { status: 'ready', recovery, ...context };
       } catch (error) {
         if (confirming) throw error;
-        if (!trial || signal?.aborted || error instanceof ResourceFailure) {
+        if (!trial || signal?.aborted || (error instanceof ResourceFailure && !resumingTrial())) {
           await save(good, blocked);
           signal?.throwIfAborted();
-          if (local && selected === good && good !== installed) {
-            useInstalled('Local business recovery failed. Restored installed business image');
+          const damagedRoot = navigate && error instanceof ImageIntegrityFailure;
+          if ((local || damagedRoot) && selected === good && good !== installed) {
+            const reason = damagedRoot ? error.message : 'Local business recovery failed';
+            useInstalled(reason + '. Restored installed business image');
             continue;
           }
           throw error;
         }
-        blocked = { release: selected, reason: error instanceof BootTimeout ? 'timeout' : 'failed' };
-        await save(good, blocked);
-        const detail = error instanceof Error ? error.message : error;
-        recovery = recoveryMessage(blocked) + (typeof detail === 'string' && detail ? ': ' + detail : '');
-        selected = good;
-        local = true;
+        await quarantine(error);
       }
     } finally {
       if (!handedOff) await session.close();
