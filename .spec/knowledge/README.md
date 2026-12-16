@@ -13,6 +13,7 @@ metadata:
 
 | 资料 | 内容 |
 | --- | --- |
+| [五端签名业务包](features/unified-business.md) | 五端签名业务包的编译、受限解释器、配置合并与启动恢复，设计或接入业务更新时查 |
 | [启动与分包热更](features/rhi-vfs-hotfix.md) | 启动定版、签名分包、局内下载及 Web、小游戏和 Unity 的宿主边界，设计或接入热更时查 |
 | [整版资源模块](features/architecture.md) | 协议、资源会话和缓存生命周期，设计更新流程或接入新引擎时查 |
 | [平台调研](features/platforms.md) | 各发行渠道的更新发现、生效时机、官方资料与真机验收条件，接入宿主时查 |
