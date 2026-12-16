@@ -23,9 +23,10 @@ async function mobile(platform, files) {
   });
 }
 
-window.enter = async ({ keys, scope, baseUrl, files, defaults, platform, databaseName, pause, offline }) => {
+window.enter = async ({ keys, scope, baseUrl, files, defaults, platform, databaseName, pause, offline, dropCatalog }) => {
   const crypto = createWebCrypto(keys);
   const host = createWebBusinessHost({ baseUrl, databaseName });
+  if (dropCatalog) host.readCachedManifest = async () => null;
   const mount = platform ? await mobile(platform, files) : undefined;
   const bundled = mount?.bundled ?? await readWebBundle();
   const attempts = [];

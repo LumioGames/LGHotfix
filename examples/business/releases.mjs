@@ -17,7 +17,7 @@ const invoke = promisify(execFile);
 const json = file => readFile(file, 'utf8').then(JSON.parse);
 const asset = (id, file, type, ext) => ({ id, file, type, ext, group: 'boot', deps: [] });
 
-async function edition(root, sequence) {
+export async function businessEdition(root, sequence) {
   const dir = join(root, 'input-' + sequence);
   await mkdir(dir);
   const changed = sequence >= 3;
@@ -48,7 +48,7 @@ async function edition(root, sequence) {
 
 export async function withBusinessReleases(run) {
   return withLocalReleases('market', async ({ root, pack, command, output }) => {
-    for (const n of [1, 2, 3, 4]) await pack(n, await edition(root, n));
+    for (const n of [1, 2, 3, 4]) await pack(n, await businessEdition(root, n));
     await command('rollback', '--from', output(1), '--sequence', '5', '--out', output(5));
   }, run);
 }

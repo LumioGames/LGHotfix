@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
+import { exerciseRecovery, withRecoveryCases } from './business-recovery.mjs';
 import { withBusinessReleases, defaults, scope } from '../../examples/business/releases.mjs';
 import { device } from '../support/business-device.js';
 
@@ -12,7 +13,13 @@ const app = Buffer.from('<!doctype html><meta charset="utf-8"><canvas width="1" 
 const js = (await build({ entryPoints: ['tests/browser/business-entry.mjs'], platform: 'browser',
   format: 'iife', bundle: true, write: false, minify: true })).outputFiles[0].contents;
 
-await withBusinessReleases(async demo => {
+const useWebKit = process.argv.includes('--webkit');
+const engine = useWebKit ? webkit : chromium;
+const name = useWebKit ? 'WebKit' : 'Chrome';
+await withBusinessReleases(demo => verify(demo, false));
+await withRecoveryCases(demo => verify(demo, true));
+
+async function verify(demo, recoveryOnly) {
   const cleanup = [];
   const clients = new Map();
   const errors = [];
@@ -52,8 +59,8 @@ await withBusinessReleases(async demo => {
     const origin = 'http://127.0.0.1:' + server.address().port;
     portal.listen(0, '127.0.0.1');
     await once(portal, 'listening');
-    browser = await chromium.launch({ headless: true,
-      ...(process.env.UPDATE_KIT_CHROME ? { executablePath: process.env.UPDATE_KIT_CHROME } : {}) });
+    browser = await engine.launch({ headless: true,
+      ...(!useWebKit && process.env.UPDATE_KIT_CHROME ? { executablePath: process.env.UPDATE_KIT_CHROME } : {}) });
     const context = await browser.newContext();
     context.on('weberror', error => errors.push(String(error.error())));
     for (const [target, platform] of [['web'], ['lumio'], ['ios-app-store', 'ios'], ['google-play', 'android']]) {
@@ -80,6 +87,13 @@ await withBusinessReleases(async demo => {
       assert.ok(frame);
       if (target === 'lumio') assert.notEqual(new URL(page.url()).origin, new URL(frame.url()).origin);
       return { page, frame };
+    }
+
+    if (recoveryOnly) {
+      await exerciseRecovery({ demo, clients, open, cleanup });
+      assert.deepEqual(errors, []);
+      console.log('recovery ' + name + ' ' + browser.version() + ' OK · 未缓存可选文件、候选清单丢失、健康目录损坏');
+      return;
     }
 
     let original;
@@ -145,7 +159,7 @@ await withBusinessReleases(async demo => {
       if (client.phone) assert.ok(client.localPageReads >= 5, 'switched directories must serve real navigations');
     }
     assert.deepEqual(errors, []);
-    console.log('business Chrome ' + browser.version() + ' OK · Web、Lumio iframe、iOS/Android 文件桥重新导航、Canvas、音频、首帧故障回退及签名回滚');
+    console.log('business ' + name + ' ' + browser.version() + ' OK · Web、Lumio iframe、iOS/Android 文件桥重新导航、Canvas、音频、首帧故障回退及签名回滚');
   } finally {
     await browser?.close();
     for (const listener of [portal, server]) {
@@ -153,4 +167,4 @@ await withBusinessReleases(async demo => {
     }
     for (const remove of cleanup) await remove();
   }
-});
+}
