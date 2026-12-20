@@ -2,6 +2,7 @@ import type { CompactionResult, Scope } from '../../types.js';
 import { platformPolicy } from '../../src/program.js';
 import { scopePath } from '../../src/protocol.js';
 import type { AssetV2, DownloadOptions, DownloadProgress, HotfixOptions, ManifestV2, ProbeV2, StartResult } from './contract.js';
+import { CLIENT_VERIFY_TOKEN } from './internal.js';
 import { assetClosure, bundledAssets, compareProgramVersions, requiredAssets, verifyManifest, verifyProbe } from './protocol.js';
 import { afterDrain, ObjectScheduler, SharedOperation } from './scheduler.js';
 import { createSession } from './session.js';
@@ -75,7 +76,9 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
     const read = async (a: AssetV2) => {
       const local = files.get(a.sha256);
       try {
-        const raw = local ? await bundled.read(local) : await host.readObject(key, a);
+        const raw = local
+          ? await bundled.read(local)
+          : await (host.readObject as (scopeKey: string, asset: AssetV2, token?: unknown) => Promise<Uint8Array>).call(host, key, a, CLIENT_VERIFY_TOKEN);
         return await checked(a, raw);
       } catch (error) {
         verified.delete(a.sha256);
@@ -101,7 +104,7 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
       if (local && local.size !== a.size) return false;
       const pending = inspections.get(a.sha256);
       if (pending) return pending;
-      if (local && verified.get(a.sha256) === a.size) return true;
+      if ((local || host.verifyObject) && verified.get(a.sha256) === a.size) return true;
       // A web bundle reader may fetch. A status poll can join an existing preparation.
       if (local && !preparing && !bundled.verify) return false;
       const inspection = Promise.resolve().then(() => inspect(a, local)).then(ready => {
@@ -123,7 +126,10 @@ export function createHotfixClient(options: HotfixOptions): HotfixClient {
     };
     const uri = async (a: AssetV2) => {
       const local = files.get(a.sha256);
-      return local ? bundled.uri?.(local) : host.objectUri?.(key, a);
+      if (local) return bundled.uri?.(local);
+      const getUri = host.objectUri as ((scopeKey: string, asset: AssetV2, token?: unknown) => string | Promise<string>) | undefined;
+      if (!getUri) return undefined;
+      return getUri.call(host, key, a, verified.get(a.sha256) === a.size ? CLIENT_VERIFY_TOKEN : undefined);
     };
     const scheduler = new ObjectScheduler(async (a, request) => {
       if (!await available(a, true)) {

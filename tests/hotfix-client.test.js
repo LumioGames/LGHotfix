@@ -376,6 +376,7 @@ test('large required objects are verified once in their owning host before any w
   assert.deepEqual(read, []);
   assert.deepEqual(f.requests, []);
   const h = await session.resolve('cache-hit');
+  assert.deepEqual(scanned.sort(), [digest(local), digest(cached)].sort(), 'resolve must reuse session-verified cache without re-scanning');
   assert.deepEqual(await h.readBytes(), new Uint8Array(cached));
   assert.deepEqual(read, ['cache-hit']);
   await h.release();

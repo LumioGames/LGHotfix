@@ -1,4 +1,5 @@
 import { safeName } from './format.js';
+import { CLIENT_VERIFY_TOKEN } from './hotfix/internal.js';
 import { bundledObjectPath } from './hotfix/protocol.js';
 import { asBytes, createMiniBusinessStore, errorText, readMiniFile, transportFailure } from './mini.js';
 import { checkResponse, createBusinessFileHost, readFileBundle } from './business-files.js';
@@ -60,12 +61,15 @@ export function createWeChatHotfixHost({ api, baseUrl, crypto }) {
   });
   return {
     ...host,
-    async objectUri(scope, asset) {
+    async objectUri(scope, asset, token) {
       if (asset.kind !== 'data') throw new Error('Code URI unavailable');
       const path = bundledObjectPath(asset);
       const uri = store.blobPath(scope, path);
-      if (!uri || !await host.verifyObject(scope, asset) || store.blobPath(scope, path) !== uri) {
-        throw new Error('Verified object URI unavailable');
+      if (!uri) throw new Error('Verified object URI unavailable');
+      if (token !== CLIENT_VERIFY_TOKEN) {
+        if (!await host.verifyObject(scope, asset) || store.blobPath(scope, path) !== uri) {
+          throw new Error('Verified object URI unavailable');
+        }
       }
       return uri;
     },

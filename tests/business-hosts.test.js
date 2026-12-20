@@ -292,6 +292,64 @@ if (process.argv[2] === '--own-boot') {
     }
   });
 
+  test('WeChat session prefetch + resolve + readBytes skips duplicate host SHA-256 while still catching tampered bytes', async t => {
+    const { host, key, scope, replies } = await fixture(t, 'wechat');
+    const audio = { ...asset, id: 'audio/voice-clips', group: 'preload', type: 'application/json', ext: 'json' };
+    replies.push({});
+    await host.obtainObject(key, audio, {});
+    let digests = 0;
+    const countingCrypto = {
+      async digest(bytes) { digests++; return digest(bytes); },
+      verify: () => true,
+    };
+    const { createHotfixClient } = await import('@lumiogames/update-kit/hotfix');
+    const manifest = {
+      format: 2, ...scope, sequence: 1, release: 'v1',
+      groups: {
+        boot: { policy: 'required', order: 0, bundled: true, evictable: false },
+        preload: { policy: 'preload', order: 1, bundled: false, evictable: true },
+      },
+      assets: [audio],
+    };
+    const manifestBytes = Buffer.from(JSON.stringify(manifest));
+    const probe = {
+      format: 2, ...scope, sequence: 1, release: 'v1', minProgramVersion: '1.0.0',
+      manifestSize: manifestBytes.length, manifestSha256: digest(manifestBytes),
+    };
+    const envStr = JSON.stringify({ keyId: 'k', payload: JSON.stringify(probe), signature: '00'.repeat(64) });
+    let hostVerifies = 0;
+    const origVerify = host.verifyObject.bind(host);
+    const clientHost = {
+      ...host,
+      verifyObject: async (...args) => { hostVerifies++; return origVerify(...args); },
+      readVersion: async () => envStr,
+      readHead: async () => null,
+      swapHead: async () => true,
+      readCachedManifest: async () => null,
+      writeCachedManifest: async () => {},
+    };
+    const { session } = await createHotfixClient({
+      scope, programVersion: '1.0.0', approvedAssets: true, crypto: countingCrypto, host: clientHost,
+      bundled: { envelope: envStr, manifestBytes, read: () => { throw new Error('unexpected'); } },
+    }).start();
+    digests = 0;
+    hostVerifies = 0;
+    await session.prefetch();
+    assert.equal(hostVerifies, 1, 'prefetch 仅应校验一次落盘对象');
+    const afterPrefetch = digests;
+    const handle = await session.resolve('audio/voice-clips');
+    assert.equal(hostVerifies, 1, 'resolve 与 objectUri 不得重复触发 verifyObject');
+    assert.ok(handle.uri?.endsWith(bundledObjectPath(audio)));
+    const readBack = await handle.readBytes();
+    assert.deepEqual(readBack, data);
+    assert.equal(digests - afterPrefetch, 1, 'resolve + readBytes 仅应在消费端校验一次 SHA-256');
+    // 落盘篡改后，readBytes 仍必须捕获并拒绝
+    await writeFile(handle.uri, new Uint8Array(data.length));
+    await assert.rejects(handle.readBytes(), /SHA-256/);
+    await handle.release();
+    await session.close();
+  });
+
   test('WeChat refuses a redirect header and propagates an unsuccessful atomic rename', async t => {
     const { host, scope, key, system, api, root, replies } = await fixture(t, 'wechat');
     const request = api.request;

@@ -25,3 +25,4 @@ metadata:
 | 2026-12-16 | 候选换根后丢失本地清单或启动文件，清除待确认记录却停在坏根 | 已修 | 实现 | 续接时识别本机数据缺失，隔离候选并恢复好版，保留主动取消与下载错误。[运行时回归](../../tests/business-runtime.test.js) |
 | 2026-12-16 | 联网冷启动重复切入已损坏的健康目录，校验拒绝后不能进入游戏 | 已修 | 实现 | 只对本地镜像完整性失败自动回到安装版，保留高序签名与恢复原因。[移动文件回归](../../tests/business-capacitor.test.js) |
 | 2026-12-16 | 移动端展开按需对象时取消更新仍可能触发 WebView 导航 | 已修 | 实现 | 传递启动取消信号，目录提交与导航前分别复查。[运行时回归](../../tests/business-runtime.test.js) |
+| 2026-12-20 | iOS 微信无 JIT 环境下热更读取 2.5MB 大资源在一次冷启动内重复同步算 4–5 遍纯 JS SHA-256 导致主线程卡死 5 秒：`client.js` 与 `business-files.js` 在 `readObject`+`checked` 双重哈希、`host.verifyObject` 短路绕开 `verified` 缓存、`wechat.js` 的 `objectUri` 再次全量验签、且 `portable-crypto.js` 不分片让帧 | 已修 | 实现 / 设计遗漏 | 用户反馈。引入包内私有令牌消除同会话 `readObject`/`objectUri` 重复校验、`available` 复用已校验缓存，并对 >512KB 纯 JS 摘要按 32KB 切片让出事件循环；直调宿主接口与消费端篡改校验保持不变。[宿主回归](../../tests/business-hosts.test.js) · [协议回归](../../tests/protocol.test.js) |

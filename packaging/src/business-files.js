@@ -1,6 +1,7 @@
 import { assetBaseUrl } from './asset-base.js';
 import { checkedScopeKey } from './mini.js';
 import { objectPath } from './protocol.js';
+import { CLIENT_VERIFY_TOKEN } from './hotfix/internal.js';
 import { bundledObjectPath, manifestPath, MAX_MANIFEST_BYTES, MAX_PROBE_BYTES, versionPath } from './hotfix/protocol.js';
 import { decodeUtf8 } from './hotfix/utf8.js';
 
@@ -112,8 +113,14 @@ export function createBusinessFileHost({ baseUrl, crypto, request, store }) {
       signal?.throwIfAborted();
       onProgress?.(spec.size);
     },
-    async readObject(scope, asset) {
-      const bytes = await verified(file(scope, asset));
+    async readObject(scope, asset, token) {
+      const spec = file(scope, asset);
+      if (token === CLIENT_VERIFY_TOKEN) {
+        const bytes = await store.readBlob(spec.key, spec.path, spec.size);
+        if (!bytes || bytes.length !== spec.size) throw new Error('Verified object unavailable ' + asset.sha256);
+        return bytes;
+      }
+      const bytes = await verified(spec);
       if (!bytes) throw new Error('Verified object unavailable ' + asset.sha256);
       return bytes;
     },

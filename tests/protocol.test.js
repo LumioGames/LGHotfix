@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { createWebCrypto, currentPath, objectPath, scopePath, validateManifest, verifyEnvelope } from '@lumiogames/update-kit/protocol';
@@ -133,4 +133,19 @@ test('信封需对应唯一的 UTF-8 字节串，不能将已签名的替换字�
   const signature = sign(null, Buffer.from(text), pair.privateKey).toString('hex');
   const changed = JSON.stringify({ keyId: 'production', payload: text.replace('\ufffd', '\ud800'), signature });
   await assert.rejects(verifyEnvelope(changed, scope, createWebCrypto(keys)));
+});
+
+test('portable crypto 对超过 512KB 的大资源分片计算 SHA-256、期间让出事件循环且不受原缓冲区修改影响', async () => {
+  const crypto = createPortableCrypto(keys);
+  const big = new Uint8Array(600 * 1024);
+  for (let i = 0; i < big.length; i++) big[i] = (i * 31) & 0xff;
+  const expected = createHash('sha256').update(big).digest('hex');
+  let timerFired = false;
+  setTimeout(() => { timerFired = true; }, 0);
+  const pending = crypto.digest(big);
+  // 发起后立即篡改原缓冲区，分片校验必须使用发起时的原子快照
+  big.fill(0);
+  const actual = await pending;
+  assert.equal(actual, expected);
+  assert.equal(timerFired, true, '分片计算期间必须让出事件循环');
 });
