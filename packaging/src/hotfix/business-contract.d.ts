@@ -42,11 +42,14 @@ export interface BusinessOptions extends HotfixOptions, DownloadOptions {
     readonly mount?: BusinessMount;
     readonly timeoutMs?: number;
     readonly offline?: boolean;
+    /** When true, transport/offline failures (including WeChat offline mode) fall back to the verified local/installed release. */
+    readonly offlineFallback?: boolean;
     readonly boot: (context: BusinessContext, signal: HotfixSignal) => Awaitable<void>;
 }
 export type BusinessResult = ({
     readonly status: 'ready';
     readonly recovery?: string;
+    readonly offline?: boolean;
 } & BusinessContext) | {
     readonly status: 'reloading';
     readonly manifestSha256: string;

@@ -10,6 +10,7 @@ import { miniFiles } from './support/mini-files.js';
 import { createMiniStore } from '../packaging/src/mini.js';
 import { createDesktopHotfixHost, readDesktopBundle } from '../packaging/src/desktop.js';
 import { createWeChatHotfixHost, readWeChatBundle } from '../packaging/src/wechat.js';
+import { isHotfixTransportError } from '../packaging/src/hotfix/business.js';
 import { bundledObjectPath, manifestPath, MAX_MANIFEST_BYTES, MAX_PROBE_BYTES } from '../packaging/src/hotfix/protocol.js';
 
 const baseUrl = 'https://cdn.test/path';
@@ -347,6 +348,53 @@ if (process.argv[2] === '--own-boot') {
     api.setStorageSync = () => { throw new Error('quota'); };
     await assert.rejects(host.swapHead(key, null, 'bad'), /quota/);
     assert.equal(await host.readHead(key), null);
+  });
+
+  test('WeChat offline-mode and transport failures carry structured transport flags while HTTP and abort errors do not', async t => {
+    const { host, api, scope, replies } = await fixture(t, 'wechat');
+    api.request = options => { options.fail({ errMsg: "api can't use in offline mode" }); };
+    await assert.rejects(host.readVersion(scope), err => {
+      assert.match(err.message, /微信资源请求失败 api can't use in offline mode/);
+      assert.equal(err.hotfixTransport, true);
+      assert.equal(err.code, 'hotfix.offline');
+      assert.equal(isHotfixTransportError(err), true);
+      return true;
+    });
+
+    api.request = () => { throw new Error("api can't use in offline mode"); };
+    await assert.rejects(host.readVersion(scope), err => {
+      assert.equal(err.hotfixTransport, true);
+      assert.equal(err.code, 'hotfix.offline');
+      assert.equal(isHotfixTransportError(err), true);
+      return true;
+    });
+
+    api.request = options => { options.fail({ errMsg: 'request:fail timeout' }); };
+    await assert.rejects(host.readVersion(scope), err => {
+      assert.equal(err.hotfixTransport, true);
+      assert.equal(err.code, 'hotfix.transport');
+      assert.equal(isHotfixTransportError(err), true);
+      return true;
+    });
+
+    api.request = options => { options.fail({ errMsg: 'request:fail abort' }); };
+    await assert.rejects(host.readVersion(scope), err => {
+      assert.equal(err.hotfixTransport, undefined);
+      assert.equal(isHotfixTransportError(err), false);
+      return true;
+    });
+
+    api.request = options => { options.success({ statusCode: 503, data: new ArrayBuffer(0) }); };
+    await assert.rejects(host.readVersion(scope), err => {
+      assert.match(err.message, /Hotfix HTTP 503/);
+      assert.equal(err.hotfixTransport, undefined);
+      assert.equal(isHotfixTransportError(err), false);
+      return true;
+    });
+
+    assert.equal(isHotfixTransportError(new Error('Invalid signature')), false);
+    assert.equal(isHotfixTransportError(new Error('QuotaExceededError')), false);
+    assert.equal(replies.length, 0);
   });
 
   test('desktop fetch receives the signal and cancels a streaming response at the byte limit', async t => {

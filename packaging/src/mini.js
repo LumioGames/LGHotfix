@@ -9,6 +9,19 @@ export function errorText(value) {
   return value?.errMsg || value?.message || String(value);
 }
 
+/** 仅把未收到 HTTP 响应的宿主传输/离线拦截标为可离线回退，不吞掉用户取消。 */
+export function transportFailure(prefix, rawError) {
+  const detail = errorText(rawError);
+  const error = new Error(prefix + detail);
+  if (rawError?.name !== 'AbortError' && !/\babort(?:ed)?\b/i.test(detail)) {
+    error.hotfixTransport = true;
+    error.code = /(?:can'?t|cannot)\s+use\s+in\s+offline\s+mode|\boffline\b|断网|无网络/i.test(detail)
+      ? 'hotfix.offline'
+      : 'hotfix.transport';
+  }
+  return error;
+}
+
 function invoke(host, method, options) {
   return new Promise((resolve, reject) => {
     host[method]({ ...options, success: resolve, fail: reject });
@@ -33,7 +46,7 @@ export function createMiniTransport(api, baseUrl) {
     try {
       response = await invoke(api, 'request', { url: base + path, method: 'GET', dataType: 'text', responseType });
     } catch (error) {
-      throw new Error('小游戏资源请求失败 ' + errorText(error));
+      throw transportFailure('小游戏资源请求失败 ', error);
     }
     if (!Number.isInteger(response?.statusCode) || response.statusCode < 200 || response.statusCode >= 300) {
       throw new Error('小游戏资源请求失败，HTTP ' + String(response?.statusCode));

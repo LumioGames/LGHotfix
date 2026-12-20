@@ -11,6 +11,17 @@ import { BYTECODE_TARGETS, compareProgramVersions } from './protocol.js';
 export type * from './business-contract.js';
 export { mergeConfig } from './config.js';
 
+/** Identifies genuine transport or host offline-mode failures; never swallows HTTP errors, integrity errors, storage faults or aborts. */
+export function isHotfixTransportError(error: unknown): boolean {
+  if (!(error instanceof Error) || error.name === 'AbortError') return false;
+  const tagged = error as Error & { readonly hotfixTransport?: unknown; readonly code?: unknown };
+  if (tagged.hotfixTransport === true || tagged.code === 'hotfix.offline' || tagged.code === 'hotfix.transport') {
+    return true;
+  }
+  return /^(?:Failed to fetch(?: version\.json)?|fetch failed|NetworkError when attempting to fetch resource\.?|Load failed|网络中断)$/i.test(error.message)
+    || /^(?:(?:微信|小游戏)资源请求失败 )?(?:(?:request|downloadFile):fail (?:url not in domain list|.*(?:network|connect|offline|timeout|dns|断网|无网络))|api (?:can'?t|cannot) use in offline mode)/i.test(error.message);
+}
+
 /** A client may exchange its private head. Only health confirmation can change the durable good release. */
 async function prepare(options: BusinessOptions, good: Release, pick: (signal?: AbortSignal) => Promise<Release>,
                        localOnly: () => boolean) {
@@ -224,7 +235,21 @@ export async function startBusiness(options: BusinessOptions): Promise<BusinessR
   let result: BusinessResult | undefined;
   try {
     signal?.throwIfAborted();
-    result = await startLocked(snapshot, key);
+    try {
+      result = await startLocked(snapshot, key);
+    } catch (error) {
+      const cause = error instanceof ResourceFailure ? error.cause : error;
+      if (!snapshot.offlineFallback || snapshot.offline === true || signal?.aborted || !isHotfixTransportError(cause)) {
+        throw cause;
+      }
+      const fallback = await startLocked({ ...snapshot, offline: true }, key);
+      if (fallback.status === 'ready') {
+        const reason = 'offline: ' + (cause instanceof Error ? cause.message : String(cause));
+        result = { ...fallback, offline: true, recovery: fallback.recovery ? `${fallback.recovery}. ${reason}` : reason };
+      } else {
+        result = fallback;
+      }
+    }
     return result;
   } catch (error) {
     if (error instanceof ResourceFailure) throw error.cause;

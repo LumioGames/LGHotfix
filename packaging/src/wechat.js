@@ -1,6 +1,6 @@
 import { safeName } from './format.js';
 import { bundledObjectPath } from './hotfix/protocol.js';
-import { asBytes, createMiniBusinessStore, errorText, readMiniFile } from './mini.js';
+import { asBytes, createMiniBusinessStore, errorText, readMiniFile, transportFailure } from './mini.js';
 import { checkResponse, createBusinessFileHost, readFileBundle } from './business-files.js';
 
 function headers(header = {}) {
@@ -42,13 +42,13 @@ function requestBytes(api, url, options) {
     try {
       task = api.request({
         url, method: 'GET', dataType: 'text', responseType: 'arraybuffer', enableCache: false, redirect: 'manual',
-        success, fail: error => finish(new Error('微信资源请求失败 ' + errorText(error))),
+        success, fail: error => finish(transportFailure('微信资源请求失败 ', error)),
       });
       if (!done) task?.onHeadersReceived?.(({ header, statusCode }) => {
         try { checkResponse(statusCode ?? 200, headers(header), options); }
         catch (error) { stop(error); }
       });
-    } catch (error) { finish(error); }
+    } catch (error) { finish(transportFailure('微信资源请求失败 ', error)); }
   });
 }
 

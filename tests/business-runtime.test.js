@@ -797,3 +797,23 @@ for (const platform of ['ios', 'android']) {
     await f.released();
   });
 }
+
+test('startBusiness offlineFallback recovers natively from WeChat offline-mode transport errors without swallowing HTTP errors', async () => {
+  const one = release(1);
+  const f = device(one, one);
+  f.host.readVersion = async () => {
+    const err = new Error("微信资源请求失败 api can't use in offline mode");
+    err.hotfixTransport = true;
+    err.code = 'hotfix.offline';
+    throw err;
+  };
+  await assert.rejects(f.start(), /api can't use in offline mode/);
+  const offline = await f.ready(1, { offlineFallback: true });
+  assert.equal(offline.offline, true);
+  assert.match(offline.recovery ?? '', /offline: .*api can't use in offline mode/);
+  await f.released();
+
+  f.host.readVersion = async () => { throw new Error('Hotfix HTTP 503'); };
+  await assert.rejects(f.start({ offlineFallback: true }), /Hotfix HTTP 503/);
+  await f.released();
+});
