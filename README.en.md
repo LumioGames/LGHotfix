@@ -72,6 +72,8 @@ LGHotfix is part of the public toolchain from [Lumio Games (lumio.games)](https:
 - **[Lumio Games](https://lumio.games/)** — Cross-platform instant-play browser game platform (China mainland: [lumiogames.cn](https://lumiogames.cn/))
 - **[Lumio Games Studio](https://lumio.games/studio/)** — Free serverless game hosting, release management, SDK docs, and author API keys
 - **[Engineering Blog](https://blog.lumio.games/)** — Game systems, AI workflows, and engineering notes (China mainland: [blog.lumiogames.cn](https://blog.lumiogames.cn/))
+- **[Developer Wiki](https://wiki.lumio.games/docs/index.html)** — *Vibe Games: All You Need*: multilingual AI game dev & 20-platform publishing handbook (China mainland: [wiki.lumiogames.cn](https://wiki.lumiogames.cn/docs/index.html))
+- **Related Guides & Free Tools**: [Signed Hot-Update & Dual-CDN Architecture](https://wiki.lumio.games/docs/hotfix-dual-cdn.html) · [Lumio Toolchain Overview](https://wiki.lumio.games/docs/lumio-toolchain-overview.html) · [H5 / WebGPU Bundle Checker](https://lumio.games/tools/h5-bundle-check.html)
 - **[LGUI](https://github.com/LumioGames/LGUI)** — Engine-independent game UI framework for AI agents with browser preview and Unity export (source-available)
 - **[Bowerbird](https://github.com/LumioGames/Bowerbird)** — Local-first web game asset manager & 16-tool MCP server (source-available / plugin SDK MIT)
 - **[LumioTemplate](https://github.com/LumioGames/LumioTemplate)** — AI-coding game starter template for Claude Code, Codex, and Cursor (source-available)
